@@ -27,6 +27,8 @@ Real-time people tracking and vital signs monitoring system for a 3500 sq ft, th
 ## Current Status
 🚧 **Software Complete / Hardware Blocked** — 653 tests passing. All code (firmware, backend, dashboard, calibration, vitals) is written and tested. Awaiting physical ESP32-S3 deployment.
 
+**v0.8.2 (2026-12-01):** git history rewritten (git-filter-repo) to scrub the home address and the real floor plans before linking the repo from the blog. Placeholder SVGs are back in `dashboard/assets/floorplans/`; real plans stay off GitHub. Old SHAs may still resolve on GitHub until a cache purge.
+
 ### Completed
 - ✅ Project plan written and revised (PLAN.md)
 - ✅ Architecture validated by research analyst (2026-03-15)

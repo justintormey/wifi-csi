@@ -2,6 +2,14 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.8.2] - 2026-12-01
+
+Privacy cleanup of the public repo.
+
+- Rewrote the full git history to remove the home street address from config comments, the dashboard README and commit messages. Those lines now say "the house".
+- Replaced the real floor plan SVGs (`dashboard/assets/floorplans/floor1-3.svg`) with the original placeholder drawings in every commit. Zone labels and room geometry in `house.yaml` and `config.js` are unchanged, so the placeholder art no longer lines up exactly with the zone overlay. Custom floor plans stay local; see `docs/custom-floor-plans.md`.
+- Commit SHAs changed for the whole history; tags v0.8.0 and v0.8.1 were moved to the rewritten commits.
+
 ## [0.8.1] - 2026-08-28
 
 Pre-deployment firmware hardening (RuView backlog items 1 and 2).
