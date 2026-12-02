@@ -27,7 +27,7 @@ Real-time people tracking and vital signs monitoring system for a 3500 sq ft, th
 ## Current Status
 🚧 **Software Complete / Hardware Blocked** — 653 tests passing. All code (firmware, backend, dashboard, calibration, vitals) is written and tested. Awaiting physical ESP32-S3 deployment.
 
-**v0.8.2 (2026-12-01):** git history rewritten (git-filter-repo) to scrub the home address and the real floor plans before linking the repo from the blog. Placeholder SVGs are back in `dashboard/assets/floorplans/`; real plans stay off GitHub. Old SHAs may still resolve on GitHub until a cache purge.
+**v0.8.2 (2026-12-01):** git history rewritten (git-filter-repo) to scrub the home address and the real floor plans before linking the repo from the blog. Placeholder SVGs are back in `dashboard/assets/floorplans/`; real plans stay off GitHub. Same day, the GitHub repo was deleted and recreated (same name, same refs) so the old SHAs no longer resolve; issues #1 to #5 were restored at the same numbers with their original dates noted, and the Actions secret and `production` environment were set again. The new repo uses GitHub's immutable OIDC subject (owner and repo IDs), so `github-actions-wifi-csi-deploy`'s trust (`repo:justintormey/wifi-csi:*`) no longer matches; fix that when the dashboard stack is first deployed (it does not exist yet).
 
 ### Completed
 - ✅ Project plan written and revised (PLAN.md)
