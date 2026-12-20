@@ -13,12 +13,13 @@ import logging
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import yaml
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from backend.calibration.builder import build_and_save, compute_coverage
 from backend.calibration.collector import CalibrationSession
@@ -26,6 +27,7 @@ from backend.calibration.zone_recal import (
     ZoneBounds,
     recalibrate_zone,
 )
+from backend.collector.mqtt_listener import SensorMetrics
 from backend.server.schemas import (
     CalibrationBuildResult,
     CalibrationSessionStatus,
@@ -45,7 +47,13 @@ logger = logging.getLogger(__name__)
 
 # ── Configuration ────────────────────────────────────────────────
 
-CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+REPO_DIR = Path(__file__).resolve().parent.parent.parent
+CONFIG_DIR = REPO_DIR / "backend" / "config"
+DASHBOARD_DIR = REPO_DIR / "dashboard"
+VERSION = (REPO_DIR / "VERSION").read_text().strip()
+
+# An RX board that has been quiet this long counts as offline
+SENSOR_ONLINE_WINDOW_S = 5.0
 
 
 def _load_house_config() -> dict[str, Any]:
@@ -61,7 +69,7 @@ def _load_house_config() -> dict[str, Any]:
 # ── Application state ───────────────────────────────────────────
 
 
-DEFAULT_DB_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "fingerprints"
+DEFAULT_DB_DIR = REPO_DIR / "data" / "fingerprints"
 
 
 class AppState:
@@ -71,6 +79,9 @@ class AppState:
         self.start_time: float = time.time()
         self.ws_manager = WebSocketManager()
         self.house_config: dict[str, Any] = {}
+        self.sensors_config: dict[str, Any] = {}
+        # Live per-board metrics, set by the pipeline when it starts
+        self.sensor_metrics: Callable[[], dict[str, SensorMetrics]] = dict
         self.calibrating: dict[int, bool] = {}  # floor -> is_calibrating
         self.tracking_fps: float = 0.0
         # Calibration sessions: floor_id -> active session
@@ -123,7 +134,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="WiFi CSI Tracking",
     description="Real-time people tracking and vital signs via WiFi CSI.",
-    version="0.8.0",
+    version=VERSION,
     lifespan=lifespan,
 )
 
@@ -154,14 +165,18 @@ async def _global_exception_handler(request, exc):
 @app.get("/health")
 async def health():
     """System health check."""
-    return {"status": "ok", "uptime_s": round(time.time() - _state.start_time, 1)}
+    return {
+        "status": "ok",
+        "version": VERSION,
+        "uptime_s": round(time.time() - _state.start_time, 1),
+    }
 
 
 @app.get("/api/status", response_model=SystemStatus)
 async def system_status():
     """System status: sensors online, calibration state, uptime."""
     floors = _state.house_config.get("floors", {})
-    sensors = _build_sensor_list(floors)
+    sensors = _build_sensor_list()
     calibration = _build_calibration_list(floors)
 
     return SystemStatus(
@@ -177,8 +192,7 @@ async def system_status():
 @app.get("/api/sensors", response_model=list[SensorStatus])
 async def list_sensors():
     """List all sensors with status."""
-    floors = _state.house_config.get("floors", {})
-    return _build_sensor_list(floors)
+    return _build_sensor_list()
 
 
 @app.get("/api/calibration/status", response_model=list[CalibrationStatus])
@@ -557,39 +571,38 @@ async def ws_tracking(websocket: WebSocket, floors: Optional[str] = None):
 # ── Helpers ──────────────────────────────────────────────────────
 
 
-def _build_sensor_list(floors: dict[str, Any]) -> list[SensorStatus]:
-    """Build sensor status list from house config.
+def _build_sensor_list() -> list[SensorStatus]:
+    """Boards from sensors.yaml plus any others heard on MQTT.
 
-    In production, this would query live MQTT heartbeats.  For now
-    it returns placeholder entries derived from the floor config.
+    Status comes only from packets that really arrived. TX boards do not
+    publish anything, so a TX board is always listed as offline here.
     """
+    metrics = _state.sensor_metrics()
+    configured = _state.sensors_config.get("sensors", [])
+    boards = [(s["mac"], s["role"], s["floor"]) for s in configured]
+    known = {mac for mac, _, _ in boards}
+    boards += [
+        (mac, "rx", min(max(m.floor_id, 1), 3))
+        for mac, m in metrics.items()
+        if mac not in known
+    ]
+
     sensors: list[SensorStatus] = []
-    for floor_id, floor_cfg in floors.items():
-        fid = int(floor_id)
-        # 1 TX + 3 RX per floor
+    for mac, role, floor in boards:
+        m = metrics.get(mac)
+        seen = m is not None and m.packets_total > 0
+        online = seen and m.latency_s <= SENSOR_ONLINE_WINDOW_S
         sensors.append(
             SensorStatus(
-                mac=f"aa:bb:cc:dd:{fid:02x}:00",
-                role="tx",
-                floor=fid,
-                last_seen_s=0.0,
-                rssi=-30,
-                packets_per_sec=100.0,
-                online=True,
+                mac=mac,
+                role=role,
+                floor=floor,
+                last_seen_s=round(m.latency_s, 1) if seen else None,
+                rssi=m.rssi if seen else None,
+                packets_per_sec=round(m.packets_per_sec, 1) if online else 0.0,
+                online=online,
             )
         )
-        for rx_idx in range(1, 4):
-            sensors.append(
-                SensorStatus(
-                    mac=f"aa:bb:cc:dd:{fid:02x}:{rx_idx:02x}",
-                    role="rx",
-                    floor=fid,
-                    last_seen_s=0.0,
-                    rssi=-45,
-                    packets_per_sec=100.0,
-                    online=True,
-                )
-            )
     return sensors
 
 
@@ -638,3 +651,18 @@ def get_ws_manager() -> WebSocketManager:
 def get_app_state() -> AppState:
     """Get the application state for pipeline integration."""
     return _state
+
+
+# ── Dashboard ────────────────────────────────────────────────────
+# Last, because the "/" mount catches every path not matched above.
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/index.html", response_class=HTMLResponse, include_in_schema=False)
+async def dashboard_index():
+    """Dashboard page, marked live so it never starts or falls back to the demo."""
+    html = (DASHBOARD_DIR / "index.html").read_text(encoding="utf-8")
+    return html.replace("<head>", '<head>\n  <meta name="csi-mode" content="live">', 1)
+
+
+app.mount("/", StaticFiles(directory=DASHBOARD_DIR), name="dashboard")

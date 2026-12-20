@@ -1,6 +1,6 @@
 # WiFi CSI Backend (Python)
 
-Python backend for the WiFi CSI people tracking system. Runs on a Raspberry Pi 4, processing real-time CSI data from ESP32-S3 boards via MQTT and serving tracking results over WebSocket.
+Python backend for the WiFi CSI people tracking system. Runs on the hub (an always-on Mac or a Raspberry Pi 4), processing real-time CSI data from ESP32-S3 boards via MQTT and serving tracking results over WebSocket.
 
 ## Prerequisites
 
@@ -26,7 +26,9 @@ python -m backend.main --simulate
 uvicorn backend.main:app --host 0.0.0.0 --port 8000
 ```
 
-The WebSocket endpoint is available at `ws://localhost:8000/ws/tracking` and broadcasts tracking frames at 10 Hz.
+The WebSocket endpoint is available at `ws://localhost:8000/ws/tracking` and broadcasts tracking frames at 10 Hz. The dashboard is served at `/`.
+
+Every frame has a `source`: `live`, `simulated` (made-up packets, MAC prefix `aa:bb:cc:dd`) or `none` (no packets for 5 seconds). Without `--simulate` the backend never makes up data.
 
 ## Architecture
 

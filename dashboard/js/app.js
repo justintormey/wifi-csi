@@ -32,7 +32,9 @@ function esc(str) {
 export const appState = {
   client: null,
   currentFloor: 1,
-  demoMode: true,
+  // The hub serves index.html with <meta name="csi-mode" content="live">.
+  // Opened any other way (static hosting, http.server) the page is a demo.
+  demoMode: !document.querySelector('meta[name="csi-mode"][content="live"]'),
   latestPayload: null,
   trails: {},         // personId -> [{px, py}] last N pixel positions
   trailMaxLength: 40,
@@ -229,6 +231,12 @@ function handlePayload(payload) {
 
   // Only render if payload matches current floor
   if (payload.floor !== appState.currentFloor) return;
+
+  updateSourceDisplay(payload.source);
+  if (payload.source === 'none') {
+    clearReadings();
+    return;
+  }
 
   renderPayload(payload);
 }
@@ -549,6 +557,35 @@ function updateConnectionDisplay(status) {
   }
 }
 
+// "Connected to the hub" is not the same as "sensors are reporting", and
+// packets from the test simulator must never read as live ones.
+const SOURCE_DISPLAY = {
+  live:      { badge: 'LIVE',       cls: 'status-live',       dot: 'online',  label: 'Live' },
+  simulated: { badge: 'SIMULATED',  cls: 'status-demo',       dot: 'demo',    label: 'Simulated packets, not real sensors' },
+  none:      { badge: 'NO SENSORS', cls: 'status-connecting', dot: 'demo',    label: 'Connected, no sensor data' },
+};
+
+export function updateSourceDisplay(source) {
+  const display = SOURCE_DISPLAY[source];
+  if (!display || appState.client?.status !== 'connected') return;
+  dom.connectionStatus.className = `connection-badge ${display.cls}`;
+  dom.connectionStatus.textContent = display.badge;
+  dom.statusDot.className = `status-dot ${display.dot}`;
+  dom.statusLabel.textContent = display.label;
+}
+
+/** Take old readings off the screen when nothing is feeding them. */
+function clearReadings() {
+  appState.latestPayload = null;
+  updateTrackingDots([]);
+  updateVitalsPanel([]);
+  dom.occupancyCount.textContent = '--';
+  dom.occupancyConfidence.innerHTML =
+    '<span class="vital-label">Confidence</span><span class="vital-value low-confidence">--</span>';
+  dom.signalQualityList.innerHTML = '';
+  dom.statusTickRate.textContent = '--Hz';
+}
+
 // ── Floor Tab Handlers ───────────────────────────────────────
 
 function initFloorTabs() {
@@ -626,9 +663,9 @@ function initSimControls() {
 function init() {
   cacheDom();
 
-  // Create WebSocket client with auto-fallback to simulator
+  // Only the demo page may fall back to the simulator
   appState.client = new WebSocketClient({
-    autoFallback: true,
+    autoFallback: appState.demoMode,
     simulatorMode: 'demo',
     simulatorScenario: 'morning_routine',
   });
@@ -645,6 +682,7 @@ function init() {
   appState.client.onStatusChange = (newStatus, oldStatus) => {
     if (boundHandler) boundHandler(newStatus, oldStatus);
     updateConnectionDisplay(newStatus);
+    if (!appState.client.isActive) clearReadings();
   };
 
   // Wire up floor tabs
@@ -670,8 +708,7 @@ function init() {
   // Load floor 1
   loadFloorPlan(1);
 
-  // Start in demo mode (toggle is checked by default)
-  setDemoMode(true);
+  setDemoMode(appState.demoMode);
 }
 
 // ── Public API for other modules ─────────────────────────────

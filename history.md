@@ -1,14 +1,14 @@
 # WiFi CSI People Tracking & Vital Signs — Project History
 
 ## Project Overview
-Real-time people tracking and vital signs monitoring system for a 3500 sq ft, three-story house using WiFi Channel State Information (CSI). ESP32-S3 boards extract CSI from WiFi signals; a Raspberry Pi 4 runs Python signal processing; a sci-fi HUD web dashboard visualizes positions, occupancy, and vital signs with confidence-driven rendering.
+Real-time people tracking and vital signs monitoring system for a 3500 sq ft, three-story house using WiFi Channel State Information (CSI). ESP32-S3 boards extract CSI from WiFi signals; an always-on Mac (or a Raspberry Pi 4) runs Python signal processing; a sci-fi HUD web dashboard visualizes positions, occupancy, and vital signs with confidence-driven rendering.
 
 **Philosophy:** Build it for yourself, polish it, open source it. Portfolio piece and open source contribution — not a product play.
 
 ## Key Context & Decisions
 
 ### Architecture
-- **Platform:** ESP32-S3 (firmware) + Raspberry Pi 4 (backend) + Static web frontend (dashboard)
+- **Platform:** ESP32-S3 (firmware) + always-on Mac hub, Raspberry Pi 4 optional (backend) + Static web frontend (dashboard)
 - **Languages:** C (firmware), Python (backend), HTML/CSS/JS (dashboard)
 - **Key Frameworks:** ESP-IDF 5.x, FastAPI, MQTT (Mosquitto), scipy/numpy
 - **Managed via:** Paperclip (HAL company, wifi-csi project)
@@ -25,7 +25,12 @@ Real-time people tracking and vital signs monitoring system for a 3500 sq ft, th
 9. **Phase 1 = single floor** — Validate on one floor before expanding to full house.
 
 ## Current Status
-🚧 **Software Complete / Hardware Blocked** — 653 tests passing. All code (firmware, backend, dashboard, calibration, vitals) is written and tested. Awaiting physical ESP32-S3 deployment.
+**v0.9.0 (2026-12-20): the hub runs on jmini, no Raspberry Pi needed.** Broker, backend and dashboard are LaunchDaemons on the always-on Mac (`deploy/mac/`), LAN only, dashboard on port 8770. Boards log in to the broker and may only publish. Proven with simulated packets over the LAN, not with a board: no ESP32 has ever been flashed, and nothing found records that boards were bought. Both firmware roles compile with ESP-IDF v5.2.5. Next step: "When the boards arrive" in `docs/deployment-runbook.md`.
+- **Decision:** the backend never makes up data by itself. The old automatic simulator fallback would have shown invented people as real after a sensor dropout. Every frame now carries a source: live, simulated or none.
+- **Fixed on the way:** `/api/sensors` reported 12 boards online that do not exist. Firmware published to `csi/0/...` for floor 1 while the backend expected `csi/1/...`. Breathing ran an FFT on every packet, which pinned a core with three receivers; it now runs once per second.
+- **Known gaps:** calibration is not wired to live packets or to the tracker, so positions are not real yet. One person is always shown while packets arrive. Vitals are wrong with more than one receiver per floor because their packets share one 100 Hz buffer. The end to end latency test fails ("Could not compute latencies"): it matches frames to packets by fixed index, so no latency has been measured.
+
+🚧 **Waiting for boards** — 666 backend and 131 dashboard tests passing. Awaiting physical ESP32-S3 deployment.
 
 **v0.8.2 (2026-12-01):** git history rewritten (git-filter-repo) to scrub the home address and the real floor plans before linking the repo from the blog. Placeholder SVGs are back in `dashboard/assets/floorplans/`; real plans stay off GitHub. Same day, the GitHub repo was deleted and recreated (same name, same refs) so the old SHAs no longer resolve; issues #1 to #5 were restored at the same numbers with their original dates noted, and the Actions secret and `production` environment were set again. The new repo uses GitHub's immutable OIDC subject (owner and repo IDs), so `github-actions-wifi-csi-deploy`'s trust (`repo:justintormey/wifi-csi:*`) no longer matches; fix that when the dashboard stack is first deployed (it does not exist yet).
 

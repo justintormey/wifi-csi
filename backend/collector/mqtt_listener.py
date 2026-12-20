@@ -67,6 +67,7 @@ class SensorMetrics:
 
     rx_mac: str
     floor_id: int = 0
+    rssi: Optional[int] = None
     packets_total: int = 0
     packets_malformed: int = 0
     last_seen: float = 0.0
@@ -386,6 +387,7 @@ class MqttListener:
         # Update per-sensor metrics
         metrics = self._get_sensor_metrics(rx_mac, topic_info.floor_id)
         metrics.record_packet(now)
+        metrics.rssi = packet.rssi
 
         # Mark sensor as back online if it was offline
         if rx_mac in self._sensors_offline:

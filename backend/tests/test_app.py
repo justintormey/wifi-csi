@@ -8,7 +8,8 @@ from httpx import ASGITransport, AsyncClient
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from backend.server.app import app, _state
+from backend.collector.mqtt_listener import SensorMetrics
+from backend.server.app import VERSION, app, _state
 
 
 # ── Fixtures ────────────────────────────────────────────────────
@@ -40,6 +41,14 @@ def _reset_state():
             },
         }
     }
+    _state.sensors_config = {
+        "sensors": [
+            {"mac": f"aa:bb:cc:dd:0{floor}:0{i}", "role": "rx" if i else "tx", "floor": floor}
+            for floor in (1, 2, 3)
+            for i in range(4)
+        ]
+    }
+    _state.sensor_metrics = dict
     _state.calibrating = {1: False, 2: False, 3: False}
     _state.tracking_fps = 0.0
     yield
@@ -121,6 +130,49 @@ class TestSensors:
         assert "online" in sensor
         assert "rssi" in sensor
         assert "packets_per_sec" in sensor
+
+    def test_boards_never_heard_from_are_offline(self, client):
+        for sensor in client.get("/api/sensors").json():
+            assert sensor["online"] is False
+            assert sensor["last_seen_s"] is None
+            assert sensor["rssi"] is None
+            assert sensor["packets_per_sec"] == 0.0
+
+    def test_status_comes_from_received_packets(self, client):
+        now = time.monotonic()
+        live = SensorMetrics(rx_mac="aa:bb:cc:dd:01:01", floor_id=1, rssi=-52)
+        quiet = SensorMetrics(rx_mac="aa:bb:cc:dd:01:02", floor_id=1, rssi=-60)
+        unlisted = SensorMetrics(rx_mac="12:34:56:78:9a:bc", floor_id=2, rssi=-70)
+        for m, age in ((live, 0), (quiet, 60), (unlisted, 0)):
+            m.record_packet(now - age - 0.01)
+            m.record_packet(now - age)
+        _state.sensor_metrics = lambda: {m.rx_mac: m for m in (live, quiet, unlisted)}
+
+        by_mac = {s["mac"]: s for s in client.get("/api/sensors").json()}
+        assert len(by_mac) == 13
+        assert by_mac[live.rx_mac]["online"] is True
+        assert by_mac[live.rx_mac]["rssi"] == -52
+        assert by_mac[quiet.rx_mac]["online"] is False
+        assert by_mac[quiet.rx_mac]["packets_per_sec"] == 0.0
+        assert by_mac[unlisted.rx_mac]["online"] is True
+        assert by_mac[unlisted.rx_mac]["floor"] == 2
+
+
+# ── Dashboard ───────────────────────────────────────────────────
+
+
+class TestDashboard:
+    def test_index_is_marked_live(self, client):
+        for path in ("/", "/index.html"):
+            resp = client.get(path)
+            assert resp.status_code == 200
+            assert '<meta name="csi-mode" content="live">' in resp.text
+
+    def test_assets_are_served(self, client):
+        assert client.get("/js/app.js").status_code == 200
+
+    def test_api_wins_over_the_dashboard_mount(self, client):
+        assert client.get("/health").json()["version"] == VERSION
 
 
 # ── GET /api/calibration/status ─────────────────────────────────

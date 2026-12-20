@@ -2,6 +2,28 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-20
+
+The hub runs on an always-on Mac. A Raspberry Pi is optional.
+
+### Added
+- `deploy/mac/`: one script sets up Mosquitto, the backend and the dashboard as LaunchDaemons, LAN only, with a board login on the broker.
+- The backend serves the dashboard at `/`, and `/health` reports the version.
+- Every tracking frame has a `source`: `live`, `simulated` or `none`. The dashboard shows it as LIVE, SIMULATED or NO SENSORS.
+- `tools/csi_simulator.py`: publishes made-up packets to a hub, always labelled as simulated.
+- `firmware/flash-board.sh`: builds and flashes one board. Compiled for both roles; never run against a real board.
+- Firmware options for an MQTT username and password.
+
+### Changed (breaking)
+- The backend no longer switches to made-up data when sensors go quiet. Use `--simulate` to ask for it.
+- `/api/sensors` lists the boards in `sensors.yaml` with their real state. `last_seen_s` and `rssi` can be null. It used to report 12 boards as online that were never heard.
+- The dashboard served by the backend never falls back to its demo.
+- Readings are cleared after 5 seconds without packets.
+
+### Fixed
+- Firmware published floor 1 as `csi/0/...`; it now uses `csi/1/...` as the backend and docs expect.
+- Breathing is estimated once per second, not on every packet. Three receivers at 100 packets a second used to overload the hub.
+
 ## [0.8.2] - 2026-12-01
 
 Privacy cleanup of the public repo.

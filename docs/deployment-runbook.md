@@ -1,242 +1,139 @@
-# Deployment Runbook — Phase 1 (Floor 1)
+# Deployment Runbook: Phase 1 (Floor 1)
 
-Single-page checklist for issue #56: flash firmware, deploy hardware, validate end-to-end pipeline. Consolidates steps from `installation.md`, `hardware-setup.md`, `firmware/README.md`, and `calibration-guide.md`.
+The short checklist: hub, boards, mounting, first data. Details live in [`hardware-setup.md`](hardware-setup.md) (placement) and [`firmware/README.md`](../firmware/README.md).
 
-**Estimated time:** 2-3 hours (firmware flashing + physical mounting + calibration walk).
+The hub is **jmini**, an always-on Mac on the home network. It runs the MQTT broker, the backend and the dashboard. No Raspberry Pi is needed. To use a Pi anyway, follow [`installation.md`](installation.md) Part 1; its dashboard is then on port 8000 and its broker has no password.
 
----
-
-## Pre-Flight
-
-- [ ] 4x ESP32-S3-DevKitC-1 (N16R8) boards in hand
-- [ ] 1x Raspberry Pi 4 (4GB+) with MicroSD flashed (RPi OS Lite 64-bit Bookworm)
-- [ ] 4x USB-C power adapters (5V/2A) + 4x USB-C cables (3m max)
-- [ ] Mounting hardware: Command Strips, cable clips
-- [ ] Know your house WiFi SSID + password (2.4GHz band)
-- [ ] RPi has static IP or DHCP reservation (record it: `___________`)
-- [ ] ESP-IDF v5.x installed on dev machine: `. $HOME/esp/esp-idf/export.sh`
-- [ ] WiFi channel selected (use WiFi analyzer; pick least congested of 1/6/11): `___`
+**What is proven so far:** the hub works end to end with simulated packets sent over the LAN. The firmware compiles for both roles. No ESP32 board has ever been flashed, so nothing here has met real radio data.
 
 ---
 
-## Step 1: RPi Setup (~20 min)
+## 1. Hub (done, and repeatable)
 
 ```bash
-ssh pi@csi-hub.local   # or use IP
-git clone https://github.com/justintormey/wifi-csi.git
-cd wifi-csi/deploy
-sudo ./setup-rpi.sh
+deploy/mac/deploy-mac-hub.sh
 ```
 
-Verify:
-```bash
-sudo systemctl status mosquitto    # Active (running)
-mosquitto_pub -t test -m hello && mosquitto_sub -t test -C 1   # Receives "hello"
-```
+It copies this checkout to the hub, starts two LaunchDaemons and prints the dashboard address. Run it again after any change, including to `sensors.yaml`. See [`deploy/README.md`](../deploy/README.md).
+
+Open the dashboard at `http://jmini.local:8770`. With no boards it must say **NO SENSORS**. If it says **SIMULATED**, someone is running the simulator. **LIVE** appears only for packets from real boards.
 
 ---
 
-## Step 2: Flash Firmware (4 boards, ~15 min)
+## 2. When the boards arrive
 
-Source ESP-IDF, then flash each board with its config. **Record MAC addresses** — you'll need them for `sensors.yaml`.
+Start with two ESP32-S3-DevKitC-1 (N16R8) boards: one sender and one receiver. Use a USB data cable, not a charge-only one.
+
+### Once: install the ESP32 tools on this Mac
+
+About 2.6 GB on disk.
 
 ```bash
-. $HOME/esp/esp-idf/export.sh
-cd wifi-csi/firmware
-idf.py set-target esp32s3
+mkdir -p ~/esp && cd ~/esp
+git clone --depth 1 --branch v5.2.5 --recursive --shallow-submodules https://github.com/espressif/esp-idf.git
+cd esp-idf && ./install.sh esp32s3
 ```
 
-### Board 1: Floor 1 TX
+### Find the port
+
+Plug in **one board at a time** (the port labelled UART, if there are two), then:
+
 ```bash
-idf.py menuconfig
-# WiFi CSI Configuration:
-#   Board role: TX
-#   WiFi SSID: <your SSID>
-#   WiFi Password: <your password>
-#   WiFi Channel: <chosen channel>
-#   Floor ID: 0
-#   MQTT Broker IP: <RPi IP>
-#   Board ID: f1-tx
-#   TX Target IP: 255.255.255.255
-idf.py build flash monitor -p /dev/ttyUSB0
-# >>> Record MAC address from serial output: ___________________
-# >>> Verify: solid LED = WiFi connected. Ctrl+] to exit monitor.
+ls /dev/cu.usb*
 ```
 
-### Board 2: Floor 1 RX-A
+Use the name it prints in place of `/dev/cu.usbserial-XXXX` below. It can change from board to board.
+
+### Flash the sender, then the receiver
+
 ```bash
-idf.py menuconfig
-# Change: Board role → RX, Board ID → f1-rx-a
-idf.py build flash monitor -p /dev/ttyUSB0
-# >>> Record MAC: ___________________
+. ~/esp/esp-idf/export.sh
+cd ~/PROJECTS/wifi-csi
+firmware/flash-board.sh tx f1-tx   /dev/cu.usbserial-XXXX   # board 1, the sender
+firmware/flash-board.sh rx f1-rx-a /dev/cu.usbserial-XXXX   # board 2, the receiver
 ```
 
-### Board 3: Floor 1 RX-B
+Each run asks for the 2.4 GHz WiFi name and password, builds, flashes, and then shows the board's log. Leave the log with `Ctrl+]`. The receiver run also fetches the hub's address and the broker password over ssh, so there is nothing to type or copy for MQTT.
+
+- **Channel:** the board follows the access point. If the 2.4 GHz network is not on channel 1, put `CSI_CHANNEL=6` (or 11) in front of the command.
+- **If flashing fails:** try another cable, or hold BOOT while it connects.
+
+### What to look for
+
+| Board | Line in its log |
+|---|---|
+| Both | `WiFi connected`, then `MAC address: ...` (write it down) |
+| Sender | `TX rate: ... pps` every 10 seconds |
+| Receiver | `Connected to MQTT broker`, then `CSI stats: accepted=...` with a growing count |
+
+A receiver warning `Expected 114 subcarriers` means the frames are not 40 MHz wide. Note it: the rest of the pipeline assumes 114.
+
+Then check the hub:
+
 ```bash
-idf.py menuconfig
-# Change: Board ID → f1-rx-b
-idf.py build flash monitor -p /dev/ttyUSB0
-# >>> Record MAC: ___________________
+# One heartbeat from the receiver (senders do not publish)
+ssh jmini "/opt/homebrew/bin/mosquitto_sub -h 127.0.0.1 -t 'status/#' -v -C 1 -W 30"
+# The receiver should be listed with "online": true
+curl -s http://jmini.local:8770/api/sensors | python3 -m json.tool
 ```
 
-### Board 4: Floor 1 RX-C
-```bash
-idf.py menuconfig
-# Change: Board ID → f1-rx-c
-idf.py build flash monitor -p /dev/ttyUSB0
-# >>> Record MAC: ___________________
-```
+The dashboard should change from **NO SENSORS** to **LIVE**.
 
-**Troubleshooting flash failures:** Try different cable, hold BOOT button during flash, install CP210x driver.
+### Record the MAC addresses
 
----
+Put the real addresses into `backend/config/sensors.yaml` in place of the `aa:bb:cc:dd:...` placeholders, then run `deploy/mac/deploy-mac-hub.sh` again. This repo is public, so decide whether you want real MAC addresses in it before you commit that file; the deploy script does not need a commit.
 
-## Step 3: Update Config with Real MACs
-
-Edit `backend/config/sensors.yaml` — replace placeholder MACs with the real ones recorded above.
-
----
-
-## Step 4: Mount Hardware (~30 min)
-
-Refer to placement diagram in `hardware-setup.md`. Summary:
-
-| Board | Location | Height | Antenna Orientation |
-|-------|----------|--------|-------------------|
-| f1-tx | Ceiling center | Ceiling (~2.5m) | Antenna edge DOWN |
-| f1-rx-a | NW corner wall | ~1.5m (chest) | Antenna edge INTO room |
-| f1-rx-b | NE corner wall | ~1.5m (chest) | Antenna edge INTO room |
-| f1-rx-c | South wall center | ~1.5m (chest) | Antenna edge INTO room |
-
-Placement rules:
-- 30cm min from wall corners
-- 3m min from microwave
-- 50cm from LED fixtures
-- Avoid large metal surfaces
-
-Mount with Command Strips. Route + clip cables.
-
----
-
-## Step 5: Validate MQTT Data Flow
-
-On the RPi:
-```bash
-# Verify all 4 heartbeats (JSON every 10s)
-mosquitto_sub -t 'status/#' -v
-# Should see 4 distinct MACs
-
-# Verify CSI data streaming (binary, 100Hz per RX)
-mosquitto_sub -t 'csi/0/#' -v
-# Should see rapid binary data on 3 topics (one per RX)
-```
-
-If no data: check LED patterns on boards (fast blink = WiFi issue, triple flash = MQTT issue). See troubleshooting table in `hardware-setup.md`.
-
----
-
-## Step 6: Start Backend & Validate Pipeline
+### The other receivers
 
 ```bash
-sudo systemctl start wifi-csi-backend
-sudo systemctl status wifi-csi-backend   # Active (running)
-journalctl -u wifi-csi-backend -f        # Watch for errors
-```
-
-Open dashboard in browser: `http://csi-hub.local:8000` (or RPi IP:8000).
-
-**End-to-end validation:** ESP32 → MQTT → backend → WebSocket → dashboard
-- [ ] Dashboard connects (WebSocket indicator green)
-- [ ] Live CSI data appears (not simulator fallback)
-- [ ] Walking in front of RX boards causes visible signal change
-
----
-
-## Step 7: Run Calibration (~20 min)
-
-Prerequisites check:
-```bash
-mosquitto_sub -t 'csi/#' -v     # Binary data flowing
-mosquitto_sub -t 'status/#' -v  # 4 heartbeats
-sudo systemctl status wifi-csi-backend  # Running
-```
-
-Start calibration via REST API:
-```bash
-# Start a calibration session for floor 1
-curl -X POST http://csi-hub.local:8000/api/calibration/start \
-  -H 'Content-Type: application/json' \
-  -d '{"floor_id": 1}'
-
-# Follow the guided walk — system generates serpentine grid points
-# At each point: stand still for ~3 seconds, then submit
-curl -X POST http://csi-hub.local:8000/api/calibration/point/submit
-
-# Skip inaccessible points (furniture, etc.)
-curl -X POST http://csi-hub.local:8000/api/calibration/point/skip
-```
-
-After completing the walk (~17 min for 1m grid on 15x12m floor):
-```bash
-# Build fingerprint database from collected data
-curl -X POST http://csi-hub.local:8000/api/calibration/build
+firmware/flash-board.sh rx f1-rx-b /dev/cu.usbserial-XXXX
+firmware/flash-board.sh rx f1-rx-c /dev/cu.usbserial-XXXX
 ```
 
 ---
 
-## Step 8: Tune Vital Signs Parameters
+## 3. Mount the boards (~30 min)
 
-Infrastructure exists in `backend/config/vitals.yaml` (~25 tunable parameters). With real data flowing:
+| Board | Location | Height | Antenna |
+|-------|----------|--------|---------|
+| f1-tx | Ceiling center | Ceiling (~2.5m) | Antenna edge down |
+| f1-rx-a | NW corner wall | ~1.5m | Antenna edge into room |
+| f1-rx-b | NE corner wall | ~1.5m | Antenna edge into room |
+| f1-rx-c | South wall center | ~1.5m | Antenna edge into room |
 
-```bash
-# Run benchmark with real data
-python tools/vitals_benchmark.py
-
-# Or with synthetic self-test first
-python tools/vitals_benchmark.py --synthetic
-```
-
-Adjust `vitals.yaml` parameters based on benchmark output. Key parameters:
-- Breathing: bandpass filter bounds, FFT window size, SNR threshold
-- Heart rate: CWT wavelet scale range, breathing harmonic removal, 3-gate thresholds
+Keep boards 30cm from wall corners, 3m from the microwave, 50cm from LED fixtures and away from large metal surfaces. Measure the real positions and put them in `sensors.yaml`.
 
 ---
 
-## Step 9: Run QA Test Suite
+## 4. Known gaps before tracking can work
+
+Found while moving the hub, not fixed yet:
+
+- **Calibration is not connected to live packets.** The REST endpoints exist, but nothing feeds received packets into a calibration session, and the tracker never loads the fingerprint database. Until that is written, a person is always drawn at the center of the floor with 10% confidence.
+- **One person is always shown** while packets arrive, even in an empty room.
+- **Breathing and heart rate assume one receiver at 100 packets a second.** With three receivers the packets share one buffer, so the rates come out wrong. Trust them with one receiver only.
+
+---
+
+## 5. Test the hub without boards
 
 ```bash
-cd wifi-csi
-python -m pytest backend/tests/ -v
-# Expect: 653+ tests passing
-
-# Integration test with real hardware data
-python -m pytest backend/tests/ -v -k "integration"
+export CSI_MQTT_USERNAME=csi-board
+export CSI_MQTT_PASSWORD="$(ssh jmini sudo cat /opt/homeserver/wifi-csi/secrets/board-password)"
+python -m tools.csi_simulator --host jmini.local --seconds 60
 ```
+
+The dashboard says **SIMULATED** while it runs and goes back to **NO SENSORS** about 5 seconds after it stops.
 
 ---
 
 ## Completion Checklist
 
-- [ ] 4 boards flashed and mounted
-- [ ] MAC addresses recorded in `sensors.yaml`
-- [ ] MQTT broker receiving data from all 4 boards
-- [ ] Backend processing real CSI data (not simulator fallback)
-- [ ] Dashboard displaying live tracking
-- [ ] Calibration walk completed, fingerprint DB built
-- [ ] Vitals benchmark run against real data
-- [ ] QA test suite passes with real hardware data
-- [ ] Actual board positions measured and updated in `sensors.yaml`
-- [ ] House dimensions verified in `house.yaml`
-
----
-
-## What's Next (After Phase 1 Validated)
-
-- Multi-floor expansion (Floors 2-3): 8 more boards, channels 6 and 11
-- Cross-floor tracking validation
-- Long-running stability test (24h+)
-- External antenna upgrade if CSI quality is insufficient
-
----
-
-*Created: 2026-04-12 — Consolidates deployment steps for issue #56*
+- [x] Hub running on jmini, proven with simulated packets
+- [ ] One sender and one receiver flashed; dashboard says LIVE
+- [ ] Two more receivers flashed
+- [ ] Real MACs and measured positions in `sensors.yaml`
+- [ ] Boards mounted
+- [ ] Known gaps in section 4 closed
+- [ ] Calibration walk completed
+- [ ] Vitals benchmark run against real data (`python tools/vitals_benchmark.py`)

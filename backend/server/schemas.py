@@ -9,7 +9,7 @@ against floor dimension bounds loaded from house.yaml.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -81,6 +81,10 @@ class TrackingFrame(BaseModel):
 
     timestamp: float = Field(..., description="Unix epoch seconds (float)")
     floor: int = Field(..., ge=1, le=3, description="Floor number (1-indexed)")
+    source: Literal["live", "simulated", "none"] = Field(
+        "none",
+        description="Where the readings come from; 'none' means no sensor data",
+    )
     people: list[PersonPosition] = Field(default_factory=list)
     occupancy_estimate: int = Field(..., ge=0)
     occupancy_confidence: float = Field(..., ge=0.0, le=1.0)
@@ -110,10 +114,10 @@ class SensorStatus(BaseModel):
     mac: str = Field(..., description="Sensor MAC address")
     role: str = Field(..., description="'tx' or 'rx'")
     floor: int = Field(..., ge=1, le=3)
-    last_seen_s: float = Field(
-        ..., ge=0.0, description="Seconds since last packet received"
+    last_seen_s: Optional[float] = Field(
+        None, ge=0.0, description="Seconds since last packet, null if never seen"
     )
-    rssi: int = Field(..., description="Latest RSSI (dBm)")
+    rssi: Optional[int] = Field(None, description="Latest RSSI (dBm), null if never seen")
     packets_per_sec: float = Field(..., ge=0.0)
     online: bool
 

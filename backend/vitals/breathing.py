@@ -145,6 +145,8 @@ class BreathingExtractor:
         # Rolling buffer: list of 1-D amplitude arrays (one per CSI snapshot)
         self._buffer: list[NDArray[np.float64]] = []
         self._n_subcarriers: int | None = None
+        self._last_result: Optional[BreathingResult] = None
+        self._snapshots_until_estimate: int = 0
 
     # ------------------------------------------------------------------
     # Public API
@@ -302,14 +304,24 @@ class BreathingExtractor:
     ) -> Optional[BreathingResult]:
         """Convenience: push a snapshot and estimate if ready.
 
+        Estimates once per second of snapshots and returns the last result in
+        between. The FFT costs milliseconds, so running it on every packet
+        cannot keep up with several receivers at 100 Hz.
+
         Returns BreathingResult if enough data and valid signal, None otherwise.
         """
         self.push(amplitude)
-        if self.is_ready:
-            return self.estimate()
-        return None
+        if not self.is_ready:
+            return None
+        if self._snapshots_until_estimate <= 0:
+            self._last_result = self.estimate()
+            self._snapshots_until_estimate = int(self._sample_rate)
+        self._snapshots_until_estimate -= 1
+        return self._last_result
 
     def reset(self) -> None:
         """Clear the buffer and reset all state."""
         self._buffer.clear()
         self._n_subcarriers = None
+        self._last_result = None
+        self._snapshots_until_estimate = 0

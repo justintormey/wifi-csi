@@ -1,5 +1,7 @@
 # Installation Guide
 
+> **The hub does not have to be a Raspberry Pi.** The default hub is now an always-on Mac (`jmini`), set up by `deploy/mac/deploy-mac-hub.sh`; see [`deployment-runbook.md`](deployment-runbook.md). Where this page says RPi or `csi-hub.local:8000`, read `jmini.local:8770`. The Pi steps still apply if you choose a Pi.
+
 Complete setup instructions for the WiFi CSI People Tracking system — from a blank Raspberry Pi and unflashed ESP32-S3 boards to a running system.
 
 **Audience:** Someone setting up from scratch with no prior ESP-IDF or Raspberry Pi experience.

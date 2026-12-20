@@ -6,16 +6,18 @@ This document covers the hardware requirements, wiring, antenna placement, and m
 
 ## Bill of Materials
 
-### Phase 1 — Single Floor Validation (~$140)
+### Phase 1 — Single Floor Validation (~$52, or ~$140 with a Raspberry Pi)
+
+The hub is an always-on Mac you already own (`jmini`), so the Raspberry Pi and its MicroSD card are optional. Buy them only if you want a separate hub.
 
 | Item | Qty | Unit Cost | Total | Specific Product | Notes |
 |------|-----|-----------|-------|-----------------|-------|
 | ESP32-S3-DevKitC-1 (N16R8) | 4 | ~$8 | ~$32 | [Espressif ESP32-S3-DevKitC-1-N16R8](https://www.espressif.com/en/products/devkits/esp32-s3-devkitc-1) | 16MB Flash, 8MB PSRAM. 1 TX + 3 RX. The **S3 variant** is required — it has documented CSI support in ESP-IDF 5.x with up to 114 subcarriers (HT40). ESP32-C3/C6 do NOT have equivalent CSI APIs. |
-| Raspberry Pi 4 Model B (4GB) | 1 | ~$80 | ~$80 | [Raspberry Pi 4 Model B](https://www.raspberrypi.com/products/raspberry-pi-4-model-b/) | 4GB RAM minimum. Runs Mosquitto MQTT broker, Python backend, and FastAPI server. 2GB works but may be tight under load. |
-| MicroSD Card (32GB, A1) | 1 | ~$8 | ~$8 | Samsung EVO Select or SanDisk Ultra A1 | A1-rated for better random I/O. Holds RPi OS + fingerprint databases (~50MB per floor). |
+| Raspberry Pi 4 Model B (4GB), **optional** | 0 or 1 | ~$80 | ~$80 | [Raspberry Pi 4 Model B](https://www.raspberrypi.com/products/raspberry-pi-4-model-b/) | 4GB RAM minimum. Runs Mosquitto MQTT broker, Python backend, and FastAPI server. 2GB works but may be tight under load. |
+| MicroSD Card (32GB, A1), **optional, Pi only** | 0 or 1 | ~$8 | ~$8 | Samsung EVO Select or SanDisk Ultra A1 | A1-rated for better random I/O. Holds RPi OS + fingerprint databases (~50MB per floor). |
 | USB-C Power Adapter (5V/2A) | 4 | ~$3 | ~$12 | Any UL-listed 5V/2A USB-C adapter | One per ESP32-S3. 2A is sufficient — the S3 DevKit draws ~350mA typical during WiFi TX. |
 | USB-C Cable (3m / 10ft) | 4 | ~$2 | ~$8 | Any USB-C to USB-C or USB-A to USB-C, 3m length | Route to nearest outlet. Longer cables (5m) may cause voltage drop — stay at 3m or under. |
-| **Phase 1 Total** | | | **~$140** | | |
+| **Phase 1 Total** | | | **~$52 (~$140 with the Pi)** | | |
 
 ### Phase 2 — Full House Expansion (~$104 additional)
 
@@ -26,13 +28,13 @@ This document covers the hardware requirements, wiring, antenna placement, and m
 | USB-C Cable (3m / 10ft) | 8 | ~$2 | ~$16 | |
 | **Phase 2 Total** | | | **~$104** | |
 
-### Full System Total: ~$244
+### Full System Total: ~$156 (~$244 with the Pi)
 
 - 12 ESP32-S3 boards (3 floors x 4 boards)
-- 1 Raspberry Pi 4
+- 1 Raspberry Pi 4 (optional)
 - 12 USB-C power adapters
 - 12 USB-C cables
-- 1 MicroSD card
+- 1 MicroSD card (optional, Pi only)
 
 ### Optional Mounting Hardware
 
@@ -240,12 +242,12 @@ WiFi CSI operates on the 2.4GHz band. To minimize interference:
 | Category | Cost |
 |----------|------|
 | ESP32-S3 boards (4x) | $32 |
-| Raspberry Pi 4 | $80 |
-| MicroSD card | $8 |
+| Raspberry Pi 4 (optional) | $80 |
+| MicroSD card (optional) | $8 |
 | Power adapters (4x) | $12 |
 | USB-C cables (4x) | $8 |
 | Mounting hardware | $13 |
-| **Total** | **~$153** |
+| **Total** | **~$65 (~$153 with the Pi)** |
 
 ### Phase 2 (Add Floors 2 + 3)
 
@@ -262,12 +264,12 @@ WiFi CSI operates on the 2.4GHz band. To minimize interference:
 | Category | Cost |
 |----------|------|
 | ESP32-S3 boards (12x) | $96 |
-| Raspberry Pi 4 | $80 |
-| MicroSD card | $8 |
+| Raspberry Pi 4 (optional) | $80 |
+| MicroSD card (optional) | $8 |
 | Power adapters (12x) | $36 |
 | USB-C cables (12x) | $24 |
 | Mounting hardware | $26 |
-| **Total** | **~$270** |
+| **Total** | **~$182 (~$270 with the Pi)** |
 
 ---
 
@@ -275,6 +277,6 @@ WiFi CSI operates on the 2.4GHz band. To minimize interference:
 
 - **WiFi Router:** Must support 2.4GHz (all ESP32-S3 boards connect via 2.4GHz STA mode)
 - **WiFi SSID/Password:** All boards on a floor use the same SSID and connect to the same channel
-- **RPi Network:** The Raspberry Pi should be on the same LAN (wired Ethernet preferred for reliability, WiFi works)
-- **Static IP for RPi:** Recommended — the ESP32 boards publish MQTT to the RPi's IP address. Use router DHCP reservation or set a static IP on the RPi.
+- **Hub network:** The hub (Mac or Pi) should be on the same LAN (wired Ethernet preferred for reliability, WiFi works)
+- **Fixed IP for the hub:** Needed. The boards have the hub's IP address compiled in, so use a router DHCP reservation.
 - **No internet required:** The system operates entirely on the local network. No cloud services, no external dependencies.

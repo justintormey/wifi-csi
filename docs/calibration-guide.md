@@ -1,5 +1,9 @@
 # Calibration Guide
 
+> **The hub does not have to be a Raspberry Pi.** The default hub is now an always-on Mac (`jmini`), set up by `deploy/mac/deploy-mac-hub.sh`; see [`deployment-runbook.md`](deployment-runbook.md). Where this page says RPi or `csi-hub.local:8000`, read `jmini.local:8770`. The Pi steps still apply if you choose a Pi.
+>
+> **Not usable yet:** nothing feeds live packets into a calibration session, and the tracker does not load the result. See section 4 of the runbook.
+
 How to calibrate the WiFi CSI system for accurate position tracking. Calibration builds a fingerprint database that maps CSI signal patterns to known physical locations — without it, the tracker has nothing to match against.
 
 **Audience:** Someone who has completed hardware setup and wants to start tracking.

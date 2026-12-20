@@ -1,0 +1,8 @@
+# No login (loopback only): read sensor topics, publish nothing.
+topic read csi/#
+topic read status/#
+
+# ESP32 boards and the simulator: publish, plus nothing else.
+user csi-board
+topic write csi/#
+topic write status/#

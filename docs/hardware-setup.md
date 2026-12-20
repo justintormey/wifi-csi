@@ -1,5 +1,7 @@
 # Hardware Setup Guide
 
+> **The hub does not have to be a Raspberry Pi.** The default hub is now an always-on Mac (`jmini`), set up by `deploy/mac/deploy-mac-hub.sh`; see [`deployment-runbook.md`](deployment-runbook.md). Where this page says RPi or `csi-hub.local:8000`, read `jmini.local:8770`. The Pi steps still apply if you choose a Pi.
+
 Everything you need to buy, configure, mount, and troubleshoot the physical hardware for the WiFi CSI People Tracking system.
 
 **Audience:** Technically capable hobbyist — comfortable with USB cables, WiFi settings, and a terminal. No electrical engineering background needed.

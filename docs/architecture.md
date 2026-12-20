@@ -1,5 +1,7 @@
 # Architecture & Algorithms
 
+> **The hub does not have to be a Raspberry Pi.** The default hub is now an always-on Mac (`jmini`), set up by `deploy/mac/deploy-mac-hub.sh`; see [`deployment-runbook.md`](deployment-runbook.md). Where this page says RPi or `csi-hub.local:8000`, read `jmini.local:8770`. The Pi steps still apply if you choose a Pi.
+
 Technical reference for the WiFi CSI people tracking and vital signs monitoring system. Covers system architecture, data flow, signal processing algorithms, confidence scoring, performance characteristics, and known limitations.
 
 **Audience:** Developers and researchers wanting to understand, extend, or replicate the system.
@@ -31,7 +33,7 @@ Technical reference for the WiFi CSI people tracking and vital signs monitoring 
                                                                 │
                                                                 ▼
     ┌───────────────────────────────────────────────────────────────────────┐
-    │                        Raspberry Pi 4 (4GB)                          │
+    │              Hub: always-on Mac (or a Raspberry Pi 4)                │
     │                                                                       │
     │  ┌──────────────┐    ┌────────────────┐    ┌───────────────────────┐  │
     │  │  Mosquitto    │───▶│  collector/     │───▶│  processor/           │  │

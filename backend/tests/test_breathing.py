@@ -383,6 +383,15 @@ class TestUpdateMethod:
         assert last_result is not None
         assert abs(last_result.breathing_rate_bpm - 15.0) <= 1.0
 
+    def test_update_estimates_once_per_second(self, monkeypatch):
+        """Running the FFT on every packet cannot keep up with three receivers."""
+        ext = make_extractor(min_snapshots=100)
+        calls = []
+        monkeypatch.setattr(ext, "estimate", lambda: calls.append(1))
+        for _ in range(99 + 300):
+            ext.update(np.ones(N_SUBCARRIERS))
+        assert len(calls) == 3
+
 
 # ---------------------------------------------------------------------------
 # Result dataclass

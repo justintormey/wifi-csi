@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Mosquitto, the MQTT broker the ESP32 boards publish to.
+  Installed by deploy/mac/deploy-mac-hub.sh, which fills in @LAN_IP@. Binding to
+  the LAN address fails until the network is up; KeepAlive retries every 10 s.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>com.homeserver.wifi-csi-broker</string>
+	<key>UserName</key><string>llm</string>
+	<key>GroupName</key><string>staff</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/homebrew/opt/mosquitto/sbin/mosquitto</string>
+		<string>-c</string>
+		<string>/opt/homeserver/wifi-csi/broker/mosquitto.conf</string>
+	</array>
+	<key>WorkingDirectory</key><string>/opt/homeserver/wifi-csi/broker</string>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><true/>
+	<key>ThrottleInterval</key><integer>10</integer>
+	<key>StandardOutPath</key><string>/opt/homeserver/wifi-csi/log/broker.log</string>
+	<key>StandardErrorPath</key><string>/opt/homeserver/wifi-csi/log/broker.log</string>
+</dict>
+</plist>

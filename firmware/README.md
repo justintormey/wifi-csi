@@ -26,6 +26,8 @@ idf.py build
 idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
+**Easier:** `firmware/flash-board.sh tx|rx <board-id> <serial-port>` sets everything for one board, including the hub address and broker password, without leaving secrets in this folder. See [`docs/deployment-runbook.md`](../docs/deployment-runbook.md).
+
 ## Configuration
 
 All settings are configurable via `idf.py menuconfig` under **WiFi CSI Configuration**:
@@ -37,8 +39,9 @@ All settings are configurable via `idf.py menuconfig` under **WiFi CSI Configura
 | WiFi Password | `changeme` | House WiFi password |
 | WiFi Channel | `1` | Floor channel: 1, 6, or 11 |
 | Floor ID | `0` | 0 = Ground, 1 = Second, 2 = Third |
-| MQTT Broker IP | `192.168.1.100` | Raspberry Pi IP |
+| MQTT Broker IP | `192.168.1.100` | Hub IP |
 | MQTT Broker Port | `1883` | Mosquitto default |
+| MQTT Username / Password | empty | Broker login; leave empty for an open broker |
 | TX Rate | `100` Hz | UDP frame rate (TX boards only) |
 | Board ID | `board-01` | Human-readable label |
 | TX Target IP | `255.255.255.255` | UDP destination (TX boards) |
@@ -62,7 +65,7 @@ Alternatively, override settings without menuconfig by editing `sdkconfig.defaul
 
 ## Binary Packet Format
 
-RX boards publish 478-byte binary packets to MQTT topic `csi/{floor_id}/{rx_mac}`:
+RX boards publish 478-byte binary packets to MQTT topic `csi/{floor}/{rx_mac}`. The topic counts floors from 1; the floor ID byte in the packet counts from 0.
 
 | Offset | Size | Type | Field |
 |--------|------|------|-------|

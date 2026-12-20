@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import os
 import struct
 import time
 from typing import Any
@@ -36,16 +37,22 @@ from backend.collector.csi_packet import (
 
 # ── Configuration ─────────────────────────────────────────────────
 
-MQTT_BROKER_HOST = "localhost"
+# Point these at a deployed hub to test it, e.g.
+#   CSI_BROKER_HOST=<hub> CSI_BACKEND=<hub>:8770 \
+#   CSI_MQTT_USERNAME=csi-board CSI_MQTT_PASSWORD=... python -m backend.tests.test_e2e_integration
+MQTT_BROKER_HOST = os.environ.get("CSI_BROKER_HOST", "localhost")
 MQTT_BROKER_PORT = 1883
-BACKEND_WS_URL = "ws://localhost:8000/ws/tracking"
-BACKEND_HTTP_URL = "http://localhost:8000"
+MQTT_USERNAME = os.environ.get("CSI_MQTT_USERNAME")
+MQTT_PASSWORD = os.environ.get("CSI_MQTT_PASSWORD")
+_BACKEND = os.environ.get("CSI_BACKEND", "localhost:8000")
+BACKEND_WS_URL = f"ws://{_BACKEND}/ws/tracking"
+BACKEND_HTTP_URL = f"http://{_BACKEND}"
 
 # Firmware-matching sensor MACs (from sensors.yaml)
 TX_MAC = "aa:bb:cc:dd:01:00"
 RX_MAC = "aa:bb:cc:dd:01:01"
-FLOOR_ID = 1
-MQTT_TOPIC = f"csi/{FLOOR_ID}/{RX_MAC}"
+FLOOR_ID = 0  # 0-based in the packet, 1-based in the topic
+MQTT_TOPIC = f"csi/{FLOOR_ID + 1}/{RX_MAC}"
 
 # Timing
 PACKET_RATE_HZ = 100
@@ -113,6 +120,8 @@ class FirmwareSimulator:
         self.client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2, client_id="e2e-firmware-sim"
         )
+        if MQTT_USERNAME:
+            self.client.username_pw_set(MQTT_USERNAME, MQTT_PASSWORD)
         self.connected = False
         self.packets_sent = 0
         self.publish_timestamps: list[float] = []
@@ -178,6 +187,8 @@ async def collect_ws_frames(
                 msg = await asyncio.wait_for(ws.recv(), timeout=remaining)
                 recv_times.append(time.monotonic())
                 data = json.loads(msg)
+                if data["source"] == "none":
+                    continue  # floors without packets
                 data["_recv_time"] = recv_times[-1]
                 frames.append(data)
             except asyncio.TimeoutError:
@@ -242,6 +253,8 @@ def _mqtt_available() -> bool:
     """Check if MQTT broker is reachable."""
     try:
         c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="e2e-probe")
+        if MQTT_USERNAME:
+            c.username_pw_set(MQTT_USERNAME, MQTT_PASSWORD)
         c.connect(MQTT_BROKER_HOST, MQTT_BROKER_PORT, keepalive=5)
         c.disconnect()
         return True
@@ -302,6 +315,7 @@ class TestPacketFormat:
 
 
 @requires_mqtt
+@pytest.mark.skipif(bool(MQTT_USERNAME), reason="the board login may not subscribe")
 class TestMqttPublish:
     """Verify we can publish firmware-format packets to MQTT."""
 

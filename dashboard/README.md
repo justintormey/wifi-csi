@@ -16,7 +16,7 @@ npx serve .
 # Then open http://localhost:8000
 ```
 
-The dashboard starts in **demo mode** automatically — no backend or hardware required. The built-in simulator generates realistic tracking data at 10Hz.
+Served as plain files, the dashboard starts in **demo mode** automatically — no backend or hardware required. Served by the backend (the hub), it starts live, never falls back to the simulator, and its badge says LIVE, SIMULATED or NO SENSORS. The built-in simulator generates realistic tracking data at 10Hz.
 
 > **Note:** Opening `index.html` directly via `file://` will fail because `fetch()` is used to load SVG floor plans. A local server is required.
 
@@ -178,7 +178,7 @@ Default endpoint: `ws://localhost:8080/ws/tracking` (configured in `config.js`).
 
 The `WebSocketClient` handles connection lifecycle:
 - **Exponential backoff** on disconnect: 1s → 2s → 4s → 8s → ... → 30s max
-- **Auto-fallback**: If still disconnected after 3 seconds, activates the simulator while continuing reconnect attempts in the background
+- **Auto-fallback**: If still disconnected after 3 seconds, activates the simulator (demo page only) while continuing reconnect attempts in the background
 - **Heartbeat**: Sends `{"type": "ping", "timestamp": ...}` every 15s; any incoming message resets the 10s stale timer
 - **Seamless upgrade**: If a real WebSocket connects while simulator is running, the simulator stops and live data takes over
 

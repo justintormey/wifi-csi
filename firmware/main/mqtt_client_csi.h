@@ -1,5 +1,5 @@
 /**
- * WiFi CSI MQTT Client — Publishes CSI binary packets to the RPi broker.
+ * WiFi CSI MQTT Client — Publishes CSI binary packets to the hub broker.
  *
  * Topic format: csi/{floor_id}/{rx_mac}
  * Payload: 478-byte binary packet (see csi_handler.c for layout).

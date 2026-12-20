@@ -1,4 +1,34 @@
-# Raspberry Pi Deployment
+# Hub Deployment
+
+The hub runs the MQTT broker, the Python backend and the dashboard. The default hub is an always-on Mac (`jmini`). A Raspberry Pi 4 works too and is optional.
+
+# Mac hub (default)
+
+```bash
+brew install mosquitto             # once, on the hub
+deploy/mac/deploy-mac-hub.sh       # from your own machine, every time
+```
+
+| What | Where on the hub |
+|------|------------------|
+| Dashboard and API | port 8770, LAN address only, no login, no public hostname |
+| MQTT broker | port 1883. Boards log in as `csi-board` over the LAN and may only publish. The backend uses loopback and may only read |
+| Board password | `/opt/homeserver/wifi-csi/secrets/board-password`, root only, made on the hub by the first deploy |
+| Code, Python, logs | `/opt/homeserver/wifi-csi/{app,venv,log}` |
+| LaunchDaemons | `com.homeserver.wifi-csi-broker`, `com.homeserver.wifi-csi-hub` |
+
+```bash
+sudo launchctl print system/com.homeserver.wifi-csi-hub | grep -E 'state|pid'
+sudo launchctl kickstart -k system/com.homeserver.wifi-csi-hub    # restart
+curl http://<hub>:8770/health
+mosquitto_sub -h 127.0.0.1 -t 'status/#' -v                       # on the hub
+```
+
+To remove the hub: `sudo launchctl bootout system/<label>` for both labels, then delete the two plists in `/Library/LaunchDaemons`.
+
+To change the board password, delete the password file, deploy again and reflash every receiver.
+
+# Raspberry Pi hub (optional)
 
 Set up a Raspberry Pi 4 as the WiFi CSI compute hub (MQTT broker + Python backend).
 
@@ -121,6 +151,7 @@ sudo ./setup-rpi.sh
 ## Security Notes
 
 - MQTT allows anonymous connections (LAN-only deployment).
+- The dashboard has no login on either hub: anyone on the LAN can open it.
 - The backend service runs as a dedicated `csi` user with `NoNewPrivileges`, `ProtectSystem=strict`, and `ProtectHome=true`.
 - Only `/opt/wifi-csi/data` is writable by the service.
 - For production hardening, add Mosquitto TLS and password authentication.

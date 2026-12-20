@@ -1,5 +1,5 @@
 /**
- * WiFi CSI MQTT Client — Publishes CSI binary packets to Mosquitto on the RPi.
+ * WiFi CSI MQTT Client — Publishes CSI binary packets to Mosquitto on the hub.
  *
  * Uses the ESP-MQTT component. Publishes at QoS 0 (no ack) since dropping
  * CSI frames is acceptable and latency matters more than reliability.
@@ -29,7 +29,7 @@ static const char *TAG = "mqtt_csi";
 
 static esp_mqtt_client_handle_t s_client = NULL;
 static volatile bool s_connected = false;
-static char s_csi_topic[64];     /* csi/{floor_id}/{rx_mac} */
+static char s_csi_topic[64];     /* csi/{floor}/{rx_mac}    */
 static char s_status_topic[64];  /* status/{board_id}       */
 
 /* ── Metrics ──────────────────────────────────────────────────────── */
@@ -168,12 +168,13 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base,
 /* ── Public API ───────────────────────────────────────────────────── */
 
 esp_err_t mqtt_client_init(void) {
-    /* Build the CSI topic: csi/{floor_id}/{rx_mac} */
+    /* Build the CSI topic: csi/{floor}/{rx_mac}. Topics count floors from 1
+     * (the backend checks this); FLOOR_ID in the packet counts from 0. */
     uint8_t mac[6];
     esp_wifi_get_mac(WIFI_IF_STA, mac);
     snprintf(s_csi_topic, sizeof(s_csi_topic),
              "csi/%d/%02x:%02x:%02x:%02x:%02x:%02x",
-             FLOOR_ID, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+             FLOOR_ID + 1, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
     /* Build the status topic: status/{board_id} */
     snprintf(s_status_topic, sizeof(s_status_topic), "status/%s", BOARD_ID);
@@ -189,6 +190,11 @@ esp_err_t mqtt_client_init(void) {
         .buffer.size = 1024,
         .network.reconnect_timeout_ms = 1000,  /* 1s initial reconnect */
     };
+    /* Empty username = broker without a login. */
+    if (MQTT_USERNAME[0] != '\0') {
+        mqtt_cfg.credentials.username = MQTT_USERNAME;
+        mqtt_cfg.credentials.authentication.password = MQTT_PASSWORD;
+    }
 
     s_client = esp_mqtt_client_init(&mqtt_cfg);
     if (!s_client) {

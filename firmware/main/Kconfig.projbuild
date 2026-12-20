@@ -45,12 +45,24 @@ menu "WiFi CSI Configuration"
         string "MQTT broker IP"
         default "192.168.1.100"
         help
-            IP address of the Raspberry Pi running Mosquitto.
+            IP address of the hub running Mosquitto.
 
     config CSI_MQTT_BROKER_PORT
         int "MQTT broker port"
         default 1883
         range 1 65535
+
+    config CSI_MQTT_USERNAME
+        string "MQTT username"
+        default ""
+        help
+            Broker login. Leave empty for a broker that allows anonymous clients.
+
+    config CSI_MQTT_PASSWORD
+        string "MQTT password"
+        default ""
+        help
+            Broker password. flash-board.sh fills this in. Never commit it.
 
     config CSI_TX_RATE_HZ
         int "TX frame rate (Hz)"

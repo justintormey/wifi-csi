@@ -4,7 +4,7 @@
 
 A passive WiFi-based people tracking and vital signs monitoring system for indoor spaces (3-story house, 3500 sq ft). Uses WiFi Channel State Information (CSI) extracted from ESP32-S3 boards to track room-level occupancy, breathing rate (±1–2 bpm), and heart rate (conditional, ~50–60% reliability). Zero cameras. Zero wearables.
 
-**Status:** Software complete and tested (653 tests passing). Hardware deployment pending. The codebase is production-ready; this project needs **QA validation, a crystal-clear Saturday-project setup guide (hardware + firmware + backend deployment), and rough-edge polish.**
+**Status:** Software complete and tested (666 tests passing). Hardware deployment pending. The codebase is production-ready; this project needs **QA validation, a crystal-clear Saturday-project setup guide (hardware + firmware + backend deployment), and rough-edge polish.**
 
 ## Tech Stack
 
@@ -22,7 +22,7 @@ ESP32 TX (100Hz) ──WiFi────> ESP32 RX (CSI callback)
                               ├─ Phase, subcarrier I/Q data
                               └─ Publish binary (MQTT)
                                   │
-                    Mosquitto (RPi 4)
+                    Mosquitto (hub: jmini)
                                   │
          ┌─────────────────────────┼─────────────────────────┐
          │                         │                         │
@@ -115,10 +115,10 @@ wifi-csi/
 
 **Phase 1 (single floor):**
 - 4 × ESP32-S3-DevKitC-1 (N16R8): 1 TX + 3 RX (ceiling center + wall/corner triangulation)
-- 1 × Raspberry Pi 4 (4GB): MQTT broker + Python backend
-- Total cost: ~$150
+- Hub: jmini, an always-on Mac (broker + backend + dashboard). A Raspberry Pi 4 is optional
+- Total cost: ~$65 without a Pi
 
-**Full system (3 floors):** 12 × ESP32-S3 + 1 × RPi = ~$270
+**Full system (3 floors):** 12 × ESP32-S3 = ~$182 (a Pi hub adds ~$88)
 
 See `docs/hardware-bom.md` for BOM with links and mounting details.
 
@@ -126,12 +126,13 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 
 **🚧 Software Complete / Hardware Awaiting Deployment**
 
-- ✅ All modules built and tested (653 passing tests)
+- ✅ All modules built and tested (666 passing tests)
 - ✅ Dashboard complete with simulator fallback
 - ✅ Tracker (KNN, particle filter, floor detection, NMF occupancy)
 - ✅ Vitals (breathing FFT, heart rate CWT, motion detection)
 - ✅ Backend → FastAPI WebSocket pipeline
-- ⏳ **Hardware ESP32 flashing & RPi deployment** — not yet done
+- ✅ **Hub on jmini** (0.9.0): `deploy/mac/deploy-mac-hub.sh`, dashboard on port 8770
+- ⏳ **ESP32 flashing**: not yet done (`firmware/flash-board.sh`, `docs/deployment-runbook.md`)
 - ⏳ **Integration testing on live hardware** — not yet done
 - ⏳ **Setup guide for Saturday project** — needs writing
 
@@ -170,6 +171,7 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 ### Where Simulation Happens
 
 - **Backend without hardware:** `python -m backend.main --simulate` generates synthetic CSI
+- **Deployed hub without boards:** `python -m tools.csi_simulator --host <hub>` (shown as SIMULATED)
 - **Dashboard without backend:** `dashboard/js/simulator.js` provides demo scenarios and random walk mode
 - **Full-stack simulation:** Backend in `--simulate` mode + dashboard via `python3 -m http.server 8080` in `dashboard/`
 
@@ -186,7 +188,7 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 - **Motion detection:** Currently simple (stationarity window < 0.1m/s). May need tuning based on hardware ground-truth
 - **Heart rate reliability:** ~50–60% accuracy when motion-gated. Expect high false-negatives if person is moving. This is documented; don't over-promise
 - **Dashboard rendering:** SVG floor plans in `index.html` are hardcoded for the 3-story demo house. Edit SVG viewBox and zone polygons if deploying to different layout
-- **WebSocket reconnection:** Auto-retry every 3s with exponential backoff (see `dashboard/js/ws_client.js`). Falls back to simulator after 5 failed attempts
+- **WebSocket reconnection:** Auto-retry every 3s with exponential backoff (see `dashboard/js/ws_client.js`). Falls back to the simulator only on the demo page, never on the page the hub serves
 - **MQTT binary format:** Defined in `backend/collector/csi_packet.py`. Firmware must match exactly (byte order, struct layout). Verify via `test_csi_packet.py`
 
 ### Testing

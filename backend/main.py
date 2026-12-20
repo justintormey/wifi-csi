@@ -65,7 +65,13 @@ FRAMES_PER_BROADCAST = int(CSI_SAMPLE_RATE / BROADCAST_RATE)  # 10
 
 # Health monitoring
 SENSOR_TIMEOUT_S = 5.0  # seconds without data → sensor considered offline
-STALE_DATA_WARN_S = 2.0  # warn if no data for this long
+QUEUE_POLL_S = 2.0  # how often the loop wakes up when no packets arrive
+
+# Reserved MAC prefix for made-up packets: the generator below, the simulator
+# tools and the placeholder boards in sensors.yaml. It is a locally
+# administered prefix, so no real Espressif board ships with it. Frames built
+# from these packets are labelled "simulated" all the way to the dashboard.
+SIMULATED_MAC_PREFIX = "aa:bb:cc:dd:"
 
 
 def _load_config(name: str) -> dict[str, Any]:
@@ -99,6 +105,18 @@ class FloorPipeline:
         self.bounds = FloorBounds.from_house_config(house_config, floor_id)
         self._vitals_config = vitals_config or VitalsConfig()
 
+        # Room signal quality tracking
+        self._rooms = house_config.get("floors", {}).get(
+            floor_id, house_config.get("floors", {}).get(str(floor_id), {})
+        ).get("rooms", [])
+
+        self.reset()
+
+    def reset(self) -> None:
+        """Forget everything measured so far, as if no packet ever arrived."""
+        # Where the current state came from: "none", "live" or "simulated"
+        self.source: str = "none"
+
         # Per-person state (keyed by person ID string)
         self.particle_filters: dict[str, ParticleFilter] = {}
         self.motion_detectors: dict[str, MotionDetector] = {}
@@ -119,10 +137,14 @@ class FloorPipeline:
         self._phase_buffer: list[np.ndarray] = []
         self._frame_count: int = 0
 
-        # Room signal quality tracking
-        self._rooms = house_config.get("floors", {}).get(
-            floor_id, house_config.get("floors", {}).get(str(floor_id), {})
-        ).get("rooms", [])
+    def reset_if_stale(self, now: float) -> None:
+        """Drop old readings once the sensors have gone quiet."""
+        if self.source != "none" and now - self.last_update_time > SENSOR_TIMEOUT_S:
+            logger.info(
+                "Floor %d: no data for %.0fs, clearing %s readings",
+                self.floor_id, SENSOR_TIMEOUT_S, self.source,
+            )
+            self.reset()
 
     def _get_or_create_person(self, person_id: str) -> None:
         """Ensure per-person stateful modules exist."""
@@ -140,9 +162,21 @@ class FloorPipeline:
         """Process a single CSI packet through the floor pipeline.
 
         Pushes amplitude data into all stateful extractors and updates
-        occupancy detection.
+        occupancy detection. Simulated and real packets never mix: real data
+        clears simulated state, and simulated packets are ignored while real
+        data is flowing.
         """
         now = time.time()
+        source = (
+            "simulated"
+            if packet.rx_mac.startswith(SIMULATED_MAC_PREFIX)
+            else "live"
+        )
+        if source != self.source:
+            if source == "simulated" and self.source == "live":
+                return
+            self.reset()
+            self.source = source
         self.last_update_time = now
         self._frame_count += 1
 
@@ -299,6 +333,7 @@ class FloorPipeline:
         return TrackingFrame(
             timestamp=now,
             floor=self.floor_id,
+            source=self.source,
             people=people,
             occupancy_estimate=self.last_occupancy_estimate,
             occupancy_confidence=round(self.last_occupancy_confidence, 3),
@@ -306,11 +341,11 @@ class FloorPipeline:
         )
 
 
-# ── Synthetic data generator (simulator fallback) ─────────────────
+# ── Synthetic data generator (--simulate only) ────────────────────
 
 
 class SyntheticCSIGenerator:
-    """Generates synthetic CSI packets when no MQTT hardware is available.
+    """Generates synthetic CSI packets for --simulate and tools/csi_simulator.py.
 
     Simulates 1-2 people walking randomly within a single floor, producing
     amplitude patterns with motion and breathing signatures.
@@ -419,14 +454,11 @@ class Pipeline:
             qos=mqtt_cfg.get("qos", 0),
         )
 
-        # Synthetic generator (fallback)
+        # Synthetic generator (only used with simulate=True)
         self.synth_generator = SyntheticCSIGenerator(
             floor_id=floor_ids[0] if floor_ids else 1,
         )
 
-        # Health monitoring
-        self._last_packet_time: float = 0.0
-        self._sensor_last_seen: dict[str, float] = {}
         self._running = False
 
         # Tasks
@@ -440,16 +472,11 @@ class Pipeline:
         loop = asyncio.get_event_loop()
 
         if not self.simulate:
-            try:
-                self.mqtt_listener.start(loop=loop)
-                logger.info("MQTT listener started")
-            except Exception as exc:
-                logger.warning(
-                    "MQTT connection failed (%s), falling back to simulator", exc
-                )
-                self.simulate = True
-
-        if self.simulate:
+            # Connects in the background and keeps retrying. There is no
+            # simulator fallback: no sensors must look like no sensors.
+            self.mqtt_listener.start(loop=loop)
+            logger.info("MQTT listener started")
+        else:
             logger.info("Running in simulator mode (no MQTT)")
 
         self._pipeline_task = asyncio.create_task(self._pipeline_loop())
@@ -486,23 +513,10 @@ class Pipeline:
                     try:
                         packet = await asyncio.wait_for(
                             self.mqtt_listener.queue.get(),
-                            timeout=STALE_DATA_WARN_S,
+                            timeout=QUEUE_POLL_S,
                         )
                     except asyncio.TimeoutError:
-                        # No data — check if we should fall back to simulator
-                        elapsed = time.time() - self._last_packet_time
-                        if elapsed > SENSOR_TIMEOUT_S and self._last_packet_time > 0:
-                            logger.warning(
-                                "No CSI data for %.1fs, switching to simulator",
-                                elapsed,
-                            )
-                            self.simulate = True
                         continue
-
-                self._last_packet_time = time.time()
-
-                # Track sensor health
-                self._sensor_last_seen[packet.rx_mac] = self._last_packet_time
 
                 # Route to floor pipeline (floor_id in packet is 0-based)
                 floor_id = packet.floor_id + 1  # convert to 1-based
@@ -527,16 +541,17 @@ class Pipeline:
             try:
                 await asyncio.sleep(BROADCAST_INTERVAL)
 
-                for floor_id, fp in self.floor_pipelines.items():
-                    if fp.last_update_time == 0:
-                        continue  # no data yet for this floor
-
-                    frame = fp.build_tracking_frame()
-                    await ws_manager.broadcast_frame(frame)
+                # Floors without data still send an empty frame marked
+                # source="none", so the dashboard can say so.
+                has_data = False
+                for fp in self.floor_pipelines.values():
+                    fp.reset_if_stale(time.time())
+                    has_data = has_data or fp.source != "none"
+                    await ws_manager.broadcast_frame(fp.build_tracking_frame())
 
                 # Update FPS metric
                 app_state = get_app_state()
-                app_state.tracking_fps = BROADCAST_RATE
+                app_state.tracking_fps = BROADCAST_RATE if has_data else 0.0
 
             except asyncio.CancelledError:
                 break
@@ -544,19 +559,10 @@ class Pipeline:
                 logger.exception("Error in broadcast loop")
 
     async def _health_monitor_loop(self) -> None:
-        """Periodic health checks: sensor dropout, stale data."""
+        """Periodic pipeline stats. MqttListener logs each sensor dropout once."""
         while self._running:
             try:
                 await asyncio.sleep(5.0)
-                now = time.time()
-
-                # Check sensor health
-                for mac, last_seen in self._sensor_last_seen.items():
-                    age = now - last_seen
-                    if age > SENSOR_TIMEOUT_S:
-                        logger.warning(
-                            "Sensor %s offline (no data for %.1fs)", mac, age
-                        )
 
                 # Log pipeline stats
                 total_packets = self.mqtt_listener.packets_received
@@ -607,6 +613,7 @@ async def lifespan_with_pipeline(app_instance):
     state = get_app_state()
     state.start_time = time.time()
     state.house_config = house_config
+    state.sensors_config = sensors_config
     for floor_id in house_config.get("floors", {}):
         state.calibrating[int(floor_id)] = False
 
@@ -620,6 +627,7 @@ async def lifespan_with_pipeline(app_instance):
         simulate=simulate,
         vitals_config=vitals_config,
     )
+    state.sensor_metrics = lambda: _pipeline.mqtt_listener.sensor_metrics
     await _pipeline.start()
 
     logger.info(

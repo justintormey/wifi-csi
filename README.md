@@ -25,7 +25,7 @@ ESP32-S3 TX ──WiFi frames @ 100Hz──→ ESP32-S3 RX (CSI extraction)
                                      MQTT publish (binary: ts|macs|rssi|114×I,Q)
                                           │
                                           ▼
-                                 Mosquitto on Raspberry Pi
+                                 Mosquitto on the hub (a Mac or a Pi)
                                           │
                                           ▼
                               Python Signal Processing Pipeline
@@ -60,12 +60,13 @@ ESP32-S3 TX ──WiFi frames @ 100Hz──→ ESP32-S3 RX (CSI extraction)
 | Component | Qty | Per-Unit Cost | Purpose |
 |-----------|-----|---------------|---------|
 | ESP32-S3-DevKitC-1 (N16R8) | 4 (Phase 1) / 12 (full) | ~$8 | CSI extraction (1 TX + 3 RX per floor) |
-| Raspberry Pi 4 (4GB) | 1 | ~$55 | MQTT broker + Python backend |
+| Hub: any always-on Mac | 1 | $0 if you have one | MQTT broker, Python backend, dashboard |
+| Raspberry Pi 4 (4GB), optional | 0 or 1 | ~$80 | Hub, if you have no always-on Mac |
 | USB-C cables + power supplies | Per board | ~$5 | Power delivery |
 | Mounting hardware | Per board | ~$3 | Ceiling/wall mount |
 
-**Phase 1 cost (single floor):** ~$153
-**Full system (3 floors):** ~$270
+**Phase 1 cost (single floor):** ~$65, or ~$153 with a Raspberry Pi
+**Full system (3 floors):** ~$182, or ~$270 with a Raspberry Pi
 
 Each floor uses a dedicated WiFi channel (1, 6, 11) to avoid interference. TX boards mount on the ceiling center; RX boards mount on walls/corners for triangulation.
 
@@ -93,32 +94,31 @@ This starts the FastAPI server with synthetic CSI data — no hardware needed.
 ### 3. View the dashboard
 
 ```bash
-cd dashboard
-python3 -m http.server 8080
-# Open http://localhost:8080
+# Open http://localhost:8000
 ```
 
-The dashboard auto-connects to the backend WebSocket. If the backend isn't running, it falls back to its built-in simulator with demo scenarios.
+The backend serves the dashboard. The badge at the top says where the data comes from: LIVE (real boards), SIMULATED (test packets) or NO SENSORS. To see the built-in demo scenarios without a backend, serve the `dashboard/` folder with any static web server.
 
 ### 4. Flash firmware (when you have hardware)
 
 ```bash
 # Install ESP-IDF 5.x first: https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/get-started/
 source $HOME/esp/esp-idf/export.sh
-cd firmware
-idf.py set-target esp32s3
-idf.py menuconfig   # Set board role, WiFi credentials, floor ID, MQTT broker IP
-idf.py build && idf.py -p /dev/ttyUSB0 flash monitor
+firmware/flash-board.sh tx f1-tx   <serial-port>   # sender
+firmware/flash-board.sh rx f1-rx-a <serial-port>   # receiver
 ```
 
-### 5. Deploy to Raspberry Pi
+### 5. Deploy the hub
 
 ```bash
-# On the RPi:
+# To an always-on Mac, from your own machine:
+deploy/mac/deploy-mac-hub.sh
+
+# Or on a Raspberry Pi:
 sudo bash deploy/setup-rpi.sh
 ```
 
-This installs Mosquitto, creates a Python venv, configures systemd auto-start, sets up mDNS (`csi-hub.local`), log rotation, and daily fingerprint backups.
+The Mac script sets up Mosquitto with a board login, the backend and the dashboard as LaunchDaemons, LAN only. The Pi script installs Mosquitto, creates a Python venv, configures systemd auto-start, sets up mDNS (`csi-hub.local`), log rotation, and daily fingerprint backups.
 
 See [`deploy/README.md`](deploy/README.md) for the full deployment guide.
 
@@ -140,7 +140,7 @@ wifi-csi/
 │   ├── css/                #   Dark theme, cyan/green glow, scanline effects
 │   ├── js/                 #   App, simulator, WebSocket client, floor plans
 │   └── assets/floorplans/  #   SVG floor plans (3 floors)
-├── deploy/                 # RPi deployment (systemd, Mosquitto, backups)
+├── deploy/                 # Hub deployment (mac/ for a Mac, the rest for a Pi)
 ├── docs/                   # Architecture and hardware documentation
 │   ├── architecture.md     #   System design, algorithms, data flow
 │   └── hardware-bom.md     #   Bill of materials with costs and links
@@ -166,13 +166,14 @@ wifi-csi/
 - Breathing rate extraction with SNR gating
 - Heart rate extraction with confidence-gated display
 - Sci-fi HUD dashboard with built-in simulator (works standalone)
-- RPi deployment with systemd, mDNS, MQTT, and automated backups
+- Hub deployment to an always-on Mac (LaunchDaemons) or a Raspberry Pi (systemd)
 - 440+ passing tests across unit, integration, and E2E suites
 
 ### Known Limitations
 
 - Heart rate accuracy is experimental (~50–60% reliability, requires stationary subject)
-- Calibration system not yet built (fingerprint collection + DB builder)
+- Calibration is not wired to live packets yet, so positions are not real yet
+- Breathing and heart rate are only meaningful with one receiver per floor for now
 - Not yet tested with real ESP32 hardware end-to-end
 
 ## Running Tests
@@ -186,14 +187,15 @@ pytest backend/tests/ -v
 
 | Document | Description |
 |----------|-------------|
-| [`docs/installation.md`](docs/installation.md) | **Start here** — Full setup guide (RPi + ESP32 flashing) |
+| [`docs/installation.md`](docs/installation.md) | **Start here** — Full setup guide (Pi hub + ESP32 flashing) |
+| [`docs/deployment-runbook.md`](docs/deployment-runbook.md) | Short checklist for the Mac hub and the first two boards |
 | [`docs/architecture.md`](docs/architecture.md) | System architecture, algorithms, and data flow |
 | [`docs/hardware-bom.md`](docs/hardware-bom.md) | Bill of materials, power delivery, board placement |
 | [`docs/hardware-setup.md`](docs/hardware-setup.md) | Board placement, antenna orientation, interference mitigation, multi-floor deployment |
 | [`docs/calibration-guide.md`](docs/calibration-guide.md) | Fingerprint calibration, per-floor procedure, stairwell zone calibration |
 | [`dashboard/README.md`](dashboard/README.md) | Dashboard features, simulator API, WebSocket schema |
 | [`firmware/README.md`](firmware/README.md) | Firmware build, flash, and configuration |
-| [`deploy/README.md`](deploy/README.md) | Raspberry Pi deployment and service management |
+| [`deploy/README.md`](deploy/README.md) | Hub deployment and service management (Mac or Pi) |
 
 ## Contributing
 

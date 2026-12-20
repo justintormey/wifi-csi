@@ -33,6 +33,8 @@
 
 #define MQTT_BROKER_IP     CONFIG_CSI_MQTT_BROKER_IP
 #define MQTT_BROKER_PORT   CONFIG_CSI_MQTT_BROKER_PORT
+#define MQTT_USERNAME      CONFIG_CSI_MQTT_USERNAME
+#define MQTT_PASSWORD      CONFIG_CSI_MQTT_PASSWORD
 
 /* ── TX Mode ────────────────────────────────────────────────────────── */
 
