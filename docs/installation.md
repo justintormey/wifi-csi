@@ -536,7 +536,7 @@ After completing setup, walk through this checklist:
 | Backend won't start | Mosquitto not running | `sudo systemctl start mosquitto` — the backend requires Mosquitto |
 | Backend crashes with `MemoryError` | RPi has <4GB RAM | Use RPi 4 with 4GB+ RAM; the backend is capped at 512MB but numpy/scipy need headroom |
 | `csi-hub.local` doesn't resolve | Avahi not running or client doesn't support mDNS | `sudo systemctl restart avahi-daemon`; on Windows, install [Bonjour](https://support.apple.com/bonjour) |
-| No tracking data in dashboard | Backend in simulate fallback | Check `journalctl -u wifi-csi-backend` for "falling back to simulator" — means no MQTT data arriving |
+| Dashboard shows NO SENSORS | No MQTT data arriving | Check that the boards are powered and can reach the broker. The backend no longer switches to simulated data by itself (since 0.9.0) |
 
 ### Network Issues
 
