@@ -25,6 +25,8 @@ Real-time people tracking and vital signs monitoring system for a 3500 sq ft, th
 9. **Phase 1 = single floor** — Validate on one floor before expanding to full house.
 
 ## Current Status
+**Status check 2026-12-20:** Still software complete and hardware blocked. No ESP32-S3 board has been flashed and no Raspberry Pi hub has been set up; nothing in the repo records that the four boards or the Pi were ever bought. The only work since 2026-04 was housekeeping: the v0.8.1 CSI build guard (2026-08-28) and the v0.8.2 history scrub and repo recreate (2026-12-01). Next physical step is unchanged: step 1 of `docs/deployment-runbook.md` (flash 4 boards, record MACs). Second RuView write-up: `~/PROJECTS/ruview_analysis.md` (2026-08-07).
+
 **v0.9.0 (2026-12-20): the hub runs on jmini, no Raspberry Pi needed.** Broker, backend and dashboard are LaunchDaemons on the always-on Mac (`deploy/mac/`), LAN only, dashboard on port 8770. Boards log in to the broker and may only publish. Proven with simulated packets over the LAN, not with a board: no ESP32 has ever been flashed, and nothing found records that boards were bought. Both firmware roles compile with ESP-IDF v5.2.5. Next step: "When the boards arrive" in `docs/deployment-runbook.md`.
 - **Decision:** the backend never makes up data by itself. The old automatic simulator fallback would have shown invented people as real after a sensor dropout. Every frame now carries a source: live, simulated or none.
 - **Fixed on the way:** `/api/sensors` reported 12 boards online that do not exist. Firmware published to `csi/0/...` for floor 1 while the backend expected `csi/1/...`. Breathing ran an FFT on every packet, which pinned a core with three receivers; it now runs once per second.
