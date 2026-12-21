@@ -2,6 +2,12 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-21
+
+### Added
+- Zero-crossing breathing-rate fallback in `backend/vitals/breathing.py`. When the FFT path rejects a window (low SNR, poor concentration, no peak in range, degenerate spectrum), a hysteresis-gated zero-crossing count is used on the same bandpassed waveform. Produces a reading where there was silence; marked distinctly.
+- `BreathingResult.method: str` field (default `"fft"`). Set to `"zero_crossing"` on fallback readings so consumers can tell them from confident FFT readings. Backward-compatible (default value).
+
 ## [0.9.0] - 2026-12-20
 
 The hub runs on an always-on Mac. A Raspberry Pi is optional.

@@ -11,10 +11,12 @@ import numpy as np
 import pytest
 
 from backend.vitals.breathing import (
+    DEFAULT_FALLBACK_CONFIDENCE,
     DEFAULT_MIN_SNAPSHOTS,
     BreathingExtractor,
     BreathingResult,
     _snr_to_confidence,
+    _zero_crossing_bpm,
 )
 
 
@@ -473,8 +475,13 @@ class TestCoverageGaps:
         for _ in range(3000):
             ext.push(rng.uniform(2.0, 5.0, size=N_SUBCARRIERS))
         result = ext.estimate()
-        # Flat noise should fail concentration or SNR gate
-        assert result is None or result.breathing_confidence < 0.3
+        # Flat noise should fail the FFT concentration/SNR gate. The
+        # zero-crossing fallback may still produce a fixed-0.3 reading when
+        # noise happens to beat the RMS floor and lands in-range; that's
+        # explicitly a marginal reading, not a confident FFT one.
+        if result is not None:
+            assert (result.breathing_confidence < 0.3
+                    or result.method == "zero_crossing")
 
     def test_low_inband_snr_returns_none(self):
         """Line 262, 266: signal where in-band SNR < min_snr_db returns None."""
@@ -492,8 +499,10 @@ class TestCoverageGaps:
         for snap in snapshots:
             ext.push(snap)
         result = ext.estimate()
-        # Should fail the SNR gate
-        assert result is None
+        # Should fail the FFT SNR gate. The zero-crossing fallback may still
+        # produce a result from the same bandpassed waveform — if so, it's
+        # labelled so callers can distinguish it from a confident FFT reading.
+        assert result is None or result.method == "zero_crossing"
 
     def test_bpm_out_of_narrow_range_returns_none(self):
         """Line 283: detected peak is valid but outside narrow bpm range."""
@@ -514,3 +523,94 @@ class TestCoverageGaps:
         result = ext.estimate()
         # 15 bpm < min_bpm=20, so should be None
         assert result is None or result.breathing_rate_bpm >= 20.0
+
+
+# ---------------------------------------------------------------------------
+# Zero-crossing fallback (§3b of ruview_analysis.md)
+# ---------------------------------------------------------------------------
+
+
+class TestZeroCrossingFallback:
+    def test_a_clean_sinusoid_recovers_bpm(self):
+        """Pure 0.25 Hz sinusoid → ~15 bpm from the helper directly."""
+        sr = 100.0
+        t = np.arange(3000) / sr
+        x = np.sin(2 * np.pi * 0.25 * t)
+        bpm = _zero_crossing_bpm(x, sr, min_bpm=8.0, max_bpm=30.0)
+        assert bpm is not None
+        assert abs(bpm - 15.0) < 0.5
+
+    def test_b_silent_input_returns_none(self):
+        """RMS below floor → None."""
+        sr = 100.0
+        x = np.zeros(3000)
+        assert _zero_crossing_bpm(x, sr, min_bpm=8.0, max_bpm=30.0) is None
+
+    def test_c_out_of_range_sinusoid_returns_none(self):
+        """50 bpm (0.833 Hz) is above max_bpm=30 → None."""
+        sr = 100.0
+        t = np.arange(3000) / sr
+        x = np.sin(2 * np.pi * (50.0 / 60.0) * t)
+        assert _zero_crossing_bpm(x, sr, min_bpm=8.0, max_bpm=30.0) is None
+
+    def test_d_hf_noise_plus_breathing_still_recovers(self):
+        """Breathing sinusoid with high-frequency jitter → hysteresis gates
+        the spurious near-zero crossings, result stays near true bpm."""
+        sr = 100.0
+        rng = np.random.default_rng(0)
+        t = np.arange(3000) / sr
+        x = np.sin(2 * np.pi * 0.25 * t) + 0.05 * rng.standard_normal(3000)
+        bpm = _zero_crossing_bpm(x, sr, min_bpm=8.0, max_bpm=30.0)
+        assert bpm is not None
+        assert abs(bpm - 15.0) < 2.0
+
+    def test_e_unreachable_snr_gate_triggers_fallback(self):
+        """Setting min_snr_db to a very high value makes the FFT path reject;
+        zero-crossing takes over on the same (clean) waveform."""
+        snapshots = breathing_csi(
+            breathing_freq_hz=0.25, duration_s=30.0, noise_level=0.02,
+        )
+        ext = make_extractor(min_snr_db=200.0)
+        for snap in snapshots:
+            ext.push(snap)
+        r = ext.estimate()
+        assert r is not None
+        assert r.method == "zero_crossing"
+        assert 13.0 <= r.breathing_rate_bpm <= 17.0
+        assert r.breathing_confidence == DEFAULT_FALLBACK_CONFIDENCE
+
+    def test_f_fft_path_wins_on_clean_signal(self):
+        """Clean breathing signal with default gates → FFT path produces
+        the result; fallback is not used."""
+        snapshots = breathing_csi(
+            breathing_freq_hz=0.25, duration_s=30.0, noise_level=0.02,
+        )
+        ext = make_extractor()
+        for snap in snapshots:
+            ext.push(snap)
+        r = ext.estimate()
+        assert r is not None
+        assert r.method == "fft"
+
+    def test_g_pure_noise_either_rejected_or_low_confidence(self):
+        """Pure noise: FFT should reject (or produce a low-confidence reading);
+        zero-crossing fallback either declines (RMS floor / out-of-range bpm)
+        or produces a marginal fixed-0.3 reading. Either way, no high-confidence
+        breathing reading should slip through."""
+        rng = np.random.default_rng(2)
+        base = rng.uniform(2.0, 5.0, size=N_SUBCARRIERS)
+        snapshots = [base + 0.01 * rng.standard_normal(N_SUBCARRIERS)
+                     for _ in range(3000)]
+        ext = make_extractor()
+        for snap in snapshots:
+            ext.push(snap)
+        r = ext.estimate()
+        if r is not None:
+            assert r.breathing_confidence <= DEFAULT_FALLBACK_CONFIDENCE
+
+    def test_h_result_default_method_is_fft(self):
+        """New dataclass field is backward-compatible."""
+        r = BreathingResult(
+            breathing_rate_bpm=15.0, breathing_confidence=0.8, snr_db=12.0,
+        )
+        assert r.method == "fft"

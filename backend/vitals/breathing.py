@@ -39,6 +39,7 @@ class BreathingResult:
     breathing_rate_bpm: float       # estimated breaths per minute
     breathing_confidence: float     # [0, 1] — derived from SNR of the FFT peak
     snr_db: float                   # raw signal-to-noise ratio in dB
+    method: str = "fft"             # "fft" or "zero_crossing" (fallback)
 
 
 # ---------------------------------------------------------------------------
@@ -57,6 +58,9 @@ DEFAULT_FILTER_ORDER: int = 4              # Butterworth bandpass order
 DEFAULT_MIN_SNAPSHOTS: int = 500           # minimum snapshots before estimating
                                            # (5 s at 100 Hz — need enough for
                                            # the bandpass to settle)
+DEFAULT_FALLBACK_CONFIDENCE: float = 0.3   # fixed confidence for zero-crossing
+                                           # fallback results (§3b fallback is
+                                           # by construction marginal)
 
 
 # ---------------------------------------------------------------------------
@@ -77,6 +81,70 @@ def _snr_to_confidence(
     if snr_db >= sat_snr:
         return 1.0
     return (snr_db - min_snr) / (sat_snr - min_snr)
+
+
+# ---------------------------------------------------------------------------
+# Zero-crossing fallback (§3b of ruview_analysis.md)
+# ---------------------------------------------------------------------------
+
+
+def _zero_crossing_bpm(
+    waveform: NDArray[np.float64],
+    sample_rate: float,
+    min_bpm: float,
+    max_bpm: float,
+    min_rms: float = 1e-4,
+    hysteresis_frac: float = 0.1,
+) -> Optional[float]:
+    """Estimate breathing rate by counting zero-crossings of a bandpassed waveform.
+
+    Fallback for the FFT path. With hysteresis set to a fraction of the
+    waveform's RMS so tiny near-zero wiggles don't inflate the count.
+
+    Returns None on degenerate input (RMS below ``min_rms``) or when the
+    inferred bpm falls outside ``[min_bpm, max_bpm]``.
+    """
+    x = np.asarray(waveform, dtype=np.float64).ravel()
+    if x.size < 2:
+        return None
+
+    rms = float(np.sqrt(np.mean(x * x)))
+    if rms < min_rms:
+        return None
+
+    h = hysteresis_frac * rms
+    # Schmitt-trigger style sign tracking: state flips only after the signal
+    # crosses +h (to +1) or -h (to -1). Spurious wiggles below |h| are ignored.
+    # Seed the initial state from the first sample that passes |h| so the first
+    # real transition is counted — otherwise a signal starting near zero loses
+    # one crossing and the bpm reads ~1/N low.
+    state = 0
+    crossings = 0
+    for v in x:
+        if v > h:
+            if state == -1:
+                crossings += 1
+            elif state == 0:
+                crossings += 1
+            state = 1
+        elif v < -h:
+            if state == 1:
+                crossings += 1
+            elif state == 0:
+                crossings += 1
+            state = -1
+
+    if crossings < 2:
+        return None
+
+    window_seconds = x.size / sample_rate
+    cycles = crossings / 2.0
+    bpm = cycles / window_seconds * 60.0
+
+    if bpm < min_bpm or bpm > max_bpm:
+        return None
+
+    return bpm
 
 
 # ---------------------------------------------------------------------------
@@ -232,7 +300,7 @@ class BreathingExtractor:
         )
 
         if not results or not results[0].peaks:
-            return None
+            return self._try_fallback(waveform)
 
         peak = results[0].peaks[0]
         freqs = results[0].frequencies
@@ -246,7 +314,7 @@ class BreathingExtractor:
         band_power = power[band_indices]
 
         if len(band_power) < 3:
-            return None
+            return self._try_fallback(waveform)
 
         peak_idx_global = int(np.argmin(np.abs(freqs - peak.frequency_hz)))
         # Map to band-local index
@@ -265,24 +333,24 @@ class BreathingExtractor:
         inband_snr_db = float(10.0 * np.log10(band_power[peak_local] / noise_floor))
 
         if inband_snr_db < self._min_snr_db:
-            return None
+            return self._try_fallback(waveform)
 
         # Spectral concentration: fraction of in-band power in peak ± 1 bin.
         # A real breathing signal concentrates power; noise spreads it flat.
         total_band = float(np.sum(band_power))
         if total_band <= 0:
-            return None
+            return self._try_fallback(waveform)
         lo_c = max(0, peak_local - 1)
         hi_c = min(len(band_power), peak_local + 2)
         concentration = float(np.sum(band_power[lo_c:hi_c])) / total_band
 
         if concentration < self._min_concentration:
-            return None
+            return self._try_fallback(waveform)
 
         # Convert to bpm and validate range
         bpm = frequency_to_bpm(peak.frequency_hz)
         if bpm < self._min_bpm or bpm > self._max_bpm:
-            return None
+            return self._try_fallback(waveform)
 
         # Confidence combines in-band SNR and spectral concentration
         snr_conf = _snr_to_confidence(
@@ -297,6 +365,25 @@ class BreathingExtractor:
             breathing_rate_bpm=round(bpm, 1),
             breathing_confidence=round(confidence, 3),
             snr_db=round(inband_snr_db, 1),
+        )
+
+    def _try_fallback(
+        self, waveform: NDArray[np.float64]
+    ) -> Optional[BreathingResult]:
+        """Zero-crossing fallback used when the FFT path rejects a window."""
+        bpm = _zero_crossing_bpm(
+            waveform,
+            self._sample_rate,
+            self._min_bpm,
+            self._max_bpm,
+        )
+        if bpm is None:
+            return None
+        return BreathingResult(
+            breathing_rate_bpm=round(bpm, 1),
+            breathing_confidence=DEFAULT_FALLBACK_CONFIDENCE,
+            snr_db=0.0,
+            method="zero_crossing",
         )
 
     def update(
