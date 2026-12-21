@@ -297,3 +297,99 @@ class TestFilterHeartrate:
         ])
         result = filter_heartrate(data, fs)
         assert result.shape == data.shape
+
+
+# ── Hampel vs Z-score regression test ────────────────────────────────────
+
+
+def _zscore_outlier_filter(
+    data: np.ndarray,
+    window_size: int = 7,
+    n_sigmas: float = 3.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Mean/std sliding-window outlier filter — the baseline Hampel supplants.
+
+    Shape and parameters mirror ``hampel_filter`` so the comparison isolates
+    the statistic (mean/std vs median/MAD), not window geometry or tuning.
+    """
+    data = np.asarray(data, dtype=np.float64)
+    n = len(data)
+    filtered = data.copy()
+    outlier_mask = np.zeros(n, dtype=bool)
+
+    for i in range(n):
+        lo = max(0, i - window_size)
+        hi = min(n, i + window_size + 1)
+        window = data[lo:hi]
+        mean = np.mean(window)
+        std = np.std(window)
+        if std > 0 and np.abs(data[i] - mean) > n_sigmas * std:
+            filtered[i] = mean
+            outlier_mask[i] = True
+
+    return filtered, outlier_mask
+
+
+class TestHampelRobustness:
+    """Regression tests that lock in median/MAD (Hampel) vs mean/std (Z-score).
+
+    These tests characterize the *masking effect*: a cluster of adjacent
+    outliers inflates mean/std enough that Z-score thresholding misses them,
+    while median/MAD remains unaffected. If ``hampel_filter`` is ever
+    reimplemented using mean/std, these tests will fail loudly.
+    """
+
+    @staticmethod
+    def _signal_with_cluster():
+        fs = 100.0
+        duration = 10.0
+        t = np.arange(0, duration, 1.0 / fs)
+        clean = np.sin(2 * np.pi * 0.3 * t)  # 0.3 Hz breathing-rate sinusoid
+        noisy = clean.copy()
+        cluster_idx = [500, 501, 502]
+        for idx in cluster_idx:
+            noisy[idx] = 20.0  # ~20x sinusoid amplitude
+        return t, clean, noisy, cluster_idx
+
+    def test_hampel_detects_adjacent_outlier_cluster(self):
+        """Hampel flags the cluster and neutralizes the spikes."""
+        _, _, noisy, cluster_idx = self._signal_with_cluster()
+        filtered, outlier_mask = hampel_filter(noisy, window_size=7, n_sigmas=3.0)
+
+        flagged = int(outlier_mask[cluster_idx].sum())
+        assert flagged >= 2, (
+            f"Hampel should flag at least 2 of 3 adjacent spikes, flagged {flagged}"
+        )
+
+        local = filtered[max(0, cluster_idx[0] - 5) : cluster_idx[-1] + 6]
+        assert np.max(np.abs(local)) <= 2.0, (
+            f"max |filtered| near cluster is {np.max(np.abs(local))}, "
+            "spikes not neutralized"
+        )
+
+    def test_zscore_mean_std_fails_on_adjacent_cluster_so_hampel_wins(self):
+        """Mean/std misses the cluster (masking); Hampel beats it on RMS error.
+
+        This is the regression guard: if ``hampel_filter`` ever gets swapped
+        back to mean/std, it will behave like ``_zscore_outlier_filter`` and
+        this test fails.
+        """
+        _, clean, noisy, cluster_idx = self._signal_with_cluster()
+
+        zs_filtered, zs_mask = _zscore_outlier_filter(
+            noisy, window_size=7, n_sigmas=3.0
+        )
+        hp_filtered, _ = hampel_filter(noisy, window_size=7, n_sigmas=3.0)
+
+        zs_flagged = int(zs_mask[cluster_idx].sum())
+        assert zs_flagged <= 1, (
+            f"Z-score should miss the cluster due to masking, flagged {zs_flagged}"
+        )
+
+        sl = slice(max(0, cluster_idx[0] - 10), cluster_idx[-1] + 11)
+        zs_rmse = float(np.sqrt(np.mean((zs_filtered[sl] - clean[sl]) ** 2)))
+        hp_rmse = float(np.sqrt(np.mean((hp_filtered[sl] - clean[sl]) ** 2)))
+        assert hp_rmse * 5 <= zs_rmse, (
+            f"Hampel RMSE ({hp_rmse:.3f}) should be ≥5x better than "
+            f"Z-score RMSE ({zs_rmse:.3f}) near the cluster"
+        )
