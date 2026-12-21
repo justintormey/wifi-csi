@@ -95,9 +95,9 @@ RuView adopted this as their primary phase cleaning method over raw phase unwrap
 - ADR: `docs/adr/ADR-014-sota-signal-processing.md`
 
 **4. Hampel Filter for Outlier Detection (ADR-014)**
-RuView replaced Z-score outlier detection with the Hampel filter (median ± 1.4826 × MAD). Rationale: Z-score uses mean/std, which are themselves corrupted by outliers (masking effect). Hampel filter uses median/MAD, resistant to 50% contamination. wifi-csi's `amplitude_filter.py` uses Z-score. Hampel filter would improve robustness to burst interference and multipath spikes — especially relevant for multi-floor deployment where interference is higher.
+RuView replaced Z-score outlier detection with the Hampel filter (median ± 1.4826 × MAD). Rationale: Z-score uses mean/std, which are themselves corrupted by outliers (masking effect). Hampel filter uses median/MAD, resistant to 50% contamination. wifi-csi's `amplitude_filter.py` already uses a Hampel filter (commit `505f458`; checked 2026-12-21), so nothing is left to change. Hampel improves robustness to burst interference and multipath spikes — especially relevant for multi-floor deployment where interference is higher.
 - Math: `median = med(x[i-w..i+w])`, `MAD = med(|x[j] - median|)`, replace outliers > t×1.4826×MAD with median
-- Applicability: HIGH — pure Python, drop-in replacement for existing Z-score logic
+- Applicability: already implemented (`hampel_filter`, `hampel_filter_2d`)
 
 **5. Min-Cut Person Separation (ADR-075)**
 wifi-csi uses NMF-based multi-person detection in `occupancy.py`. RuView's ADR-075 documents a more physically grounded approach: Stoer-Wagner min-cut on a subcarrier correlation graph. People moving independently create separate correlated subcarrier clusters; min-cut finds the partition boundaries. Key insight: when two people move independently, they create two groups of subcarriers correlated internally but not across groups. This eliminates the calibration-dependency of NMF and doesn't require assuming a person count.
@@ -190,7 +190,7 @@ Priority order — do after hardware deployment and Phase 1 validation unless no
 
 1. ✅ **[DONE 2026-08-28, v0.8.1] CSI build guard** — `#error` guard added to `firmware/main/csi_handler.c`. Verified in ESP-IDF v5.2 Docker: builds clean with `CONFIG_ESP_WIFI_CSI_ENABLED=y`, fails at the guard with it stripped (negative control run).
 2. ✅ **[ALREADY IMPLEMENTED — verified 2026-08-28] Send-rate limiter** — firmware already caps the CSI callback at 100Hz (`CSI_MAX_RATE_HZ` timestamp gate) and the callback never performs network I/O: a ring buffer + dedicated FreeRTOS publish task isolates lwIP from callback bursts, which is a stronger defense than RuView's 50Hz UDP cap. No change made.
-3. **[Post Phase 1, HIGH] Replace Z-score with Hampel filter in `amplitude_filter.py`** — Median/MAD-based outlier detection; more robust to burst interference than mean/std. Pure Python, drop-in.
+3. ✅ **[ALREADY IMPLEMENTED — verified 2026-12-21] Hampel filter in `amplitude_filter.py`** — median/MAD outlier removal has been there since commit `505f458`; no change made.
 4. **[Post Phase 1, MEDIUM] Evaluate Fresnel zone model for breathing confidence scoring** — Augment `breathing.py` SNR gating with geometry-based expected amplitude. Useful when real hardware shows FFT peak masking.
 5. **[Post Phase 1, MEDIUM] Evaluate conjugate multiplication in `phase_sanitizer.py`** — Requires two antenna paths; more robust than unwrapping for ESP32-S3 phase data. Validate with real data first.
 6. **[Phase 2, MEDIUM] Min-cut person separation** — Replace NMF in `occupancy.py` with Stoer-Wagner min-cut on subcarrier correlation graph. More physically grounded; no calibration dependency.
