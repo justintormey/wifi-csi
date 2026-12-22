@@ -692,6 +692,25 @@ const SOURCE_DISPLAY = {
   none:      { badge: 'NO SENSORS', cls: 'status-connecting', dot: 'demo',    label: 'Connected, no sensor data' },
 };
 
+/**
+ * Footer version: the one this page was loaded as. An update restarts the hub,
+ * so on every reconnect ask it for its version and offer a reload if they differ.
+ */
+async function checkVersion() {
+  const el = document.querySelector('#status-version');
+  const mine = document.querySelector('meta[name="csi-version"]')?.content;
+  if (!el || !mine) return;
+  el.hidden = false;
+  el.textContent = `v${mine}`;
+  el.onclick = () => location.reload();
+  try {
+    const { version } = await (await fetch('/health', { cache: 'no-store' })).json();
+    const stale = Boolean(version) && version !== mine;
+    el.classList.toggle('stale', stale);
+    if (stale) el.textContent = `v${mine} - reload for v${version}`;
+  } catch { /* the hub did not answer; keep showing this page's version */ }
+}
+
 export function updateSourceDisplay(source) {
   const display = SOURCE_DISPLAY[source];
   if (!display || appState.client?.status !== 'connected') return;
@@ -809,6 +828,7 @@ function init() {
   appState.client.onStatusChange = (newStatus, oldStatus) => {
     if (boundHandler) boundHandler(newStatus, oldStatus);
     updateConnectionDisplay(newStatus);
+    if (newStatus === 'connected') checkVersion();
     if (!appState.client.isActive) clearReadings();
   };
 

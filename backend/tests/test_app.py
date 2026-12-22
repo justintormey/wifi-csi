@@ -167,6 +167,7 @@ class TestDashboard:
             resp = client.get(path)
             assert resp.status_code == 200
             assert '<meta name="csi-mode" content="live">' in resp.text
+            assert f'<meta name="csi-version" content="{VERSION}">' in resp.text
 
     def test_assets_are_served(self, client):
         assert client.get("/js/app.js").status_code == 200

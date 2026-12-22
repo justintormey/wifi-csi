@@ -805,9 +805,16 @@ def get_app_state() -> AppState:
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 @app.get("/index.html", response_class=HTMLResponse, include_in_schema=False)
 async def dashboard_index():
-    """Dashboard page, marked live so it never starts or falls back to the demo."""
+    """Dashboard page, marked live so it never starts or falls back to the demo.
+
+    It also carries the version it was served from, for the footer.
+    """
     html = (DASHBOARD_DIR / "index.html").read_text(encoding="utf-8")
-    return html.replace("<head>", '<head>\n  <meta name="csi-mode" content="live">', 1)
+    marks = (
+        '<head>\n  <meta name="csi-mode" content="live">'
+        f'\n  <meta name="csi-version" content="{VERSION}">'
+    )
+    return html.replace("<head>", marks, 1)
 
 
 @app.middleware("http")

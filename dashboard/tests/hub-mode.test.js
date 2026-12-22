@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { MockWebSocket, makePayload, makePerson } from './setup.js';
 
 const INDEX = readFileSync('index.html', 'utf-8'); // vitest runs in dashboard/
-const LIVE_META = '<head><meta name="csi-mode" content="live">';
+const LIVE_META = '<head><meta name="csi-mode" content="live"><meta name="csi-version" content="1.2.3">';
 
 async function boot({ live }) {
   const page = new DOMParser().parseFromString(
@@ -52,6 +52,20 @@ describe('hub mode', () => {
     app = await boot({ live: true });
     expect(app.client.status).toBe('connected');
     expect(document.querySelector('#demo-toggle').checked).toBe(false);
+  });
+
+  it('shows its own version, and offers a reload when the hub has a newer one', async () => {
+    const hub = version => vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ version }), text: async () => '' })));
+    const footer = () => document.querySelector('#status-version');
+    hub('1.2.3');
+    app = await boot({ live: true });
+    expect(footer().hidden).toBe(false);
+    expect(footer().textContent).toBe('v1.2.3');
+    app.client.disconnect();
+    hub('1.3.0');
+    app = await boot({ live: true });
+    expect(footer().textContent).toBe('v1.2.3 - reload for v1.3.0');
+    vi.unstubAllGlobals();
   });
 
   it('labels each data source and clears readings when there are no sensors', async () => {

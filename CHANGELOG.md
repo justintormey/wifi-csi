@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.17.1] - 2026-12-22
+
+### Added
+- The dashboard footer shows the version the page was loaded as. If the hub has been updated since, it turns amber and offers a reload (click it).
+
 ## [0.17.0] - 2026-12-22
 
 Better positions from the same calibration walk, and a map that respects walls.
