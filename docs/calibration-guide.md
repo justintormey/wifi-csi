@@ -278,7 +278,7 @@ After calibration, test the system:
 | Far from sensors | 2–4 meters | Weaker signal → noisier fingerprints |
 | After furniture change | Degraded until recalibrated | Fingerprints no longer match environment |
 
-Position accuracy is reported as `uncertainty_radius_m` in the tracking data and visualized as the uncertainty ring on the dashboard. High-confidence positions have small rings; low-confidence positions have large rings.
+The circle around a person mirrors position confidence: 0.5 m at 100%, about 4.5 m at 10%. (`uncertainty_radius_m` is still in the tracking data.)
 
 ---
 

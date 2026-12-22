@@ -15,6 +15,7 @@
  * synchronizing two rendering pipelines.
  */
 
+import { Walker, confidenceRadius } from './walls.js';
 import { CONFIG, DEMO_SCENARIOS } from './config.js';
 import { Simulator } from './simulator.js';
 import { WebSocketClient, bindStatusIndicator } from './websocket-client.js';
@@ -251,8 +252,9 @@ function renderPayload(payload) {
   }
   setQualityTitle('Signal Quality');
   if (dom.occupancyLabel) dom.occupancyLabel.textContent = 'people detected';
-  updateTrackingDots(payload.people);
-  updateVitalsPanel(payload.people);
+  const people = placePeople(payload);
+  updateTrackingDots(people);
+  updateVitalsPanel(people);
   updateOccupancy(payload.occupancy_estimate, payload.occupancy_confidence);
   updateSignalQuality(payload.zone_signal_quality);
   updateStatusBar(payload);
@@ -353,8 +355,9 @@ function renderLive(payload) {
   const confClass = conf < 0.5 ? 'low-confidence' : (conf < 0.75 ? 'experimental' : '');
   dom.occupancyConfidence.innerHTML =
     `<span class="vital-label">Confidence</span><span class="vital-value ${confClass}">${Math.round(conf * 100)}%</span>`;
-  updateTrackingDots(payload.people);
-  updateVitalsPanel(payload.people);
+  const people = placePeople(payload);
+  updateTrackingDots(people);
+  updateVitalsPanel(people);
 }
 
 // ── Tracking Dots ────────────────────────────────────────────
@@ -377,6 +380,22 @@ function clearActiveDots() {
     els.trailSvg.remove();
     delete activeDots[id];
   }
+  for (const id of Object.keys(walkers)) delete walkers[id];
+}
+
+const walkers = {};  // personId -> Walker
+
+/** People at the places to draw them: inside rooms, moving through doorways. */
+function placePeople(payload) {
+  // The demo already walks its own doorway routes
+  if (!payload.people || !payload.source || !floorConfig) return payload.people;
+  const now = performance.now();
+  return payload.people.map(person => {
+    const walker = walkers[person.id] ??= new Walker();
+    const { x, y, jumped } = walker.update(floorConfig, person, now);
+    if (jumped) delete appState.trails[person.id];  // no line through the wall
+    return { ...person, x, y };
+  });
 }
 
 function updateTrackingDots(people) {
@@ -401,8 +420,8 @@ function updateTrackingDots(people) {
     if (person.position_confidence < 0.5) confClass = 'confidence-low';
     else if (person.position_confidence < 0.75) confClass = 'confidence-medium';
 
-    // Uncertainty radius in pixels
-    const radiusPx = metersToOverlayPx(person.uncertainty_radius_m);
+    // The circle mirrors confidence: small when sure, large when not
+    const radiusPx = metersToOverlayPx(confidenceRadius(person.position_confidence));
 
     if (!activeDots[person.id]) {
       // Create dot element
@@ -473,6 +492,7 @@ function updateTrackingDots(people) {
       els.trailSvg.remove();
       delete activeDots[id];
       delete appState.trails[id];
+      delete walkers[id];
     }
   }
 }

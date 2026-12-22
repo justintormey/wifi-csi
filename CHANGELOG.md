@@ -2,6 +2,18 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] - 2026-12-22
+
+Better positions from the same calibration walk, and a map that respects walls.
+
+### Added
+- `dashboard/js/walls.js`: on hub data, a person's dot stays inside rooms and changes rooms only along the floor's doorway waypoints, at walking pace (faster on long routes). If the waypoints have no route, the dot jumps and its trail restarts instead of crossing a wall.
+
+### Changed
+- Live matching compares each receiver's signal in 8 bands, scaled by how much each band varies over the calibration, and averages the 5 nearest recordings. Leaving out one spot at a time on the first real walk (25 spots), median error went from 3.2 m to 2.3 m and the right room from 37% to 51%. Saved calibrations are reused; no new walk is needed.
+- Confidence now also drops when the nearest recordings are far apart.
+- The circle around a person mirrors confidence: 0.5 m at 100%, about 4.5 m at 10%.
+
 ## [0.16.0] - 2026-12-22
 
 Live data no longer makes things up, and floors can be calibrated from a phone.

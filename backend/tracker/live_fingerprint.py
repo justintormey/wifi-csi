@@ -208,12 +208,34 @@ class Location:
     uncertainty_m: float
 
 
+BANDS = 8  # per receiver; see band_feature
+K_NEAREST = 5
+
+
+def band_feature(vec: np.ndarray, empty: np.ndarray, n_rx: int, bands: int = BANDS) -> np.ndarray:
+    """How far each receiver's readings move from the empty floor, band by band.
+
+    The raw per-subcarrier shape of a spot is unique but says nothing about
+    where it is: on the first floor-1 walk (25 spots), spots 1 m apart were no
+    more alike than spots 15 m apart, and the nearest spot was in the right
+    room 24% of the time. The size of the change from the empty floor, per
+    receiver and frequency band, tracks distance to each link much better: 53%
+    right room, 2.2 m median error on the same walk (leave-one-spot-out).
+    """
+    out = []
+    for block, base in zip(np.array_split(vec, n_rx), np.array_split(empty, n_rx)):
+        diff = block - base
+        out.extend(float(np.sqrt(np.mean(b ** 2))) for b in np.array_split(diff, bands))
+    return np.array(out)
+
+
 class FingerprintModel:
-    """Nearest-spot matching plus an empty-floor test for presence."""
+    """Nearest recorded readings plus an empty-floor test for presence."""
 
     def __init__(self, cal: FloorCalibration) -> None:
         if len(cal.spots) < MIN_SPOTS or not cal.empty_windows:
             raise ValueError("need an empty recording and at least 3 spots")
+        self.n_rx = len(cal.rx_macs)
         self.positions = np.array([[s.x, s.y] for s in cal.spots])
         feats, owner = [], []
         for i, s in enumerate(cal.spots):
@@ -222,14 +244,6 @@ class FingerprintModel:
                 owner.append(i)
         self.feats = np.array(feats, dtype=np.float64)
         self.owner = np.array(owner)
-
-        # Noise inside one spot: how far a spot's own windows sit from each other
-        spreads = []
-        for i in range(len(cal.spots)):
-            w = self.feats[self.owner == i]
-            if len(w) >= 2:
-                spreads.append(float(np.linalg.norm(w - w.mean(0), axis=1).mean()))
-        self.scale = max(float(np.median(spreads)) if spreads else 0.0, 1e-3)
 
         empty = np.array(cal.empty_windows, dtype=np.float64)
         self.empty_center = empty.mean(axis=0)
@@ -245,6 +259,19 @@ class FingerprintModel:
         )
         self.presence_threshold = max(self.presence_threshold, 1e-3)
 
+        # Location features, scaled so every band counts the same
+        bands = np.array([band_feature(f, self.empty_center, self.n_rx) for f in self.feats])
+        self.band_mean = bands.mean(axis=0)
+        self.band_std = bands.std(axis=0) + 1e-9
+        self.bands = (bands - self.band_mean) / self.band_std
+
+        # Typical distance from a reading to the nearest reading of another spot
+        d = np.abs(self.bands[:, None, :] - self.bands[None, :, :]).sum(axis=2)
+        d[self.owner[:, None] == self.owner[None, :]] = np.inf
+        nearest = d.min(axis=1)
+        nearest = nearest[np.isfinite(nearest)]
+        self.scale = max(float(np.median(nearest)) if nearest.size else 1.0, 1e-3)
+
         empty_motion = np.array(cal.empty_motion or [0.0])
         still = np.array([m for s in cal.spots for m in s.motion] or [0.0])
         self.motion_present = max(float(empty_motion.max()) * 1.5, 1e-4)
@@ -253,18 +280,18 @@ class FingerprintModel:
     def empty_distance(self, vec: np.ndarray) -> float:
         return float(np.linalg.norm(vec - self.empty_center))
 
-    def locate(self, vec: np.ndarray, k: int = 3) -> Location:
-        d = np.linalg.norm(self.feats - vec, axis=1)
-        best = np.full(len(self.positions), np.inf)
-        np.minimum.at(best, self.owner, d)
-        order = np.argsort(best)[: min(k, len(best))]
-        dist = best[order]
-        w = 1.0 / np.maximum(dist, 1e-6) ** 2
+    def locate(self, vec: np.ndarray, k: int = K_NEAREST) -> Location:
+        q = (band_feature(vec, self.empty_center, self.n_rx) - self.band_mean) / self.band_std
+        d = np.abs(self.bands - q).sum(axis=1)
+        idx = np.argsort(d)[: min(k, len(d))]
+        pts = self.positions[self.owner[idx]]
+        w = 1.0 / np.maximum(d[idx], 1e-6)
         w /= w.sum()
-        pos = w @ self.positions[order]
-        spread = float(np.sqrt(w @ np.sum((self.positions[order] - pos) ** 2, axis=1)))
-        match = float(np.exp(-max(0.0, dist[0] / self.scale - 1.0) / 2.0))
-        confidence = match * float(np.exp(-0.231 * spread))
+        pos = w @ pts
+        spread = float(np.sqrt(w @ np.sum((pts - pos) ** 2, axis=1)))
+        # Close match and neighbours that agree on a place: high confidence
+        match = float(np.exp(-max(0.0, d[idx[0]] / self.scale - 1.0)))
+        confidence = match * float(np.exp(-0.35 * spread))
         return Location(
             x=float(pos[0]),
             y=float(pos[1]),

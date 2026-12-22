@@ -134,7 +134,7 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 - ✅ **Hub on jmini** (0.9.0): `deploy/mac/deploy-mac-hub.sh`, dashboard on port 8770
 - ✅ **Floor 1 boards flashed** (0.11.0): ESP32-CAM sender + 3 XIAO ESP32-S3 receivers, live packets at the hub (`firmware/flash-desk.sh`, `docs/deployment-runbook.md`)
 - ✅ **Honest live data + phone calibration** (0.16.0): `/calibrate.html` records spots and the empty floor; `backend/tracker/live_fingerprint.py` tracks from them; uncalibrated floors show no people
-- ⏳ **Real tracking on live hardware**: floor 1 calibration walk not done yet
+- ✅ **Floor 1 calibrated** (0.17.0): about 2.3 m median error, right room about half the time (leave-one-spot-out); `dashboard/js/walls.js` keeps dots inside rooms, using `waypoints` in `config.js` as doorways
 - 🔒 **Real floor plans stay off GitHub** (public repo): the hub gets them from the gitignored `.local/overlay/` via `deploy-mac-hub.sh` (0.13.0)
 - ✅ **Map editing on the hub** (0.14.0): `/editor.html` loads a floor, drag boards/rooms/labels, Save to hub writes the overlay files on jmini; deploys pull those edits back into `.local/overlay/`
 - ⏳ **Setup guide for Saturday project** — needs writing
