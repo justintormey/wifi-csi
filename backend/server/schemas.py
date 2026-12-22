@@ -120,6 +120,36 @@ class SensorStatus(BaseModel):
     rssi: Optional[int] = Field(None, description="Latest RSSI (dBm), null if never seen")
     packets_per_sec: float = Field(..., ge=0.0)
     online: bool
+    label: Optional[str] = Field(None, description="Board name from sensors.yaml")
+    x: Optional[float] = Field(None, description="Position in meters, from sensors.yaml")
+    y: Optional[float] = Field(None, description="Position in meters, from sensors.yaml")
+
+
+class FloorplanRoom(BaseModel):
+    """One room box, in meters, as config.js stores it."""
+
+    key: str = Field(..., min_length=1, max_length=40)
+    label: Optional[str] = Field(None, max_length=60)
+    x: float
+    y: float
+    w: float = Field(..., gt=0)
+    h: float = Field(..., gt=0)
+
+
+class FloorplanSensor(BaseModel):
+    """Where one board sits, in meters."""
+
+    mac: str = Field(..., pattern=r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+    x: float
+    y: float
+
+
+class FloorplanSave(BaseModel):
+    """One floor from the editor page."""
+
+    svg: str = Field(..., min_length=1)
+    rooms: list[FloorplanRoom] = Field(default_factory=list)
+    sensors: list[FloorplanSensor] = Field(default_factory=list)
 
 
 class CalibrationStatus(BaseModel):

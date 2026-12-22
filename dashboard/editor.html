@@ -27,6 +27,13 @@
             <input type="number" id="floor-height" value="10.5" min="1" max="100" step="0.5" class="field-input">
           </label>
         </div>
+        <div class="hub-controls">
+          <label class="field-label">Floor
+            <select id="hub-floor" class="field-input"></select>
+          </label>
+          <button class="action-btn" id="btn-hub-load" title="Load this floor as the dashboard shows it now">Load from hub</button>
+          <button class="action-btn primary" id="btn-hub-save" title="Save the plan, rooms and board positions to the hub">Save to hub</button>
+        </div>
         <div class="header-actions">
           <label class="snap-toggle">
             <input type="checkbox" id="snap-toggle" checked>
@@ -116,6 +123,7 @@
         <svg id="editor-svg" xmlns="http://www.w3.org/2000/svg">
           <g id="viewport">
             <g id="grid-layer"></g>
+            <g id="background-layer"></g>
             <g class="rooms" id="layer-rooms"></g>
             <g class="walls" id="layer-walls"></g>
             <g class="doors" id="layer-doors"></g>
@@ -176,6 +184,11 @@
               <label class="field-label">Y2 <input type="number" id="prop-y2" class="field-input" step="0.1"></label>
             </div>
           </div>
+          <div class="prop-group" id="prop-group-board" hidden>
+            <label class="field-label">Board
+              <span id="prop-board" class="prop-readonly">—</span>
+            </label>
+          </div>
           <div class="prop-group" id="prop-group-circle">
             <div class="prop-row">
               <label class="field-label">CX <input type="number" id="prop-cx" class="field-input" step="0.1"></label>
@@ -212,7 +225,7 @@
     <!-- ═══ Status Bar ═══ -->
     <footer id="status-bar">
       <span id="status-message">Ready</span>
-      <span id="status-keys">V: Select | R: Room | W: Wall | D: Door | N: Window | L: Label | S: Sensor | Space+Drag: Pan | Scroll: Zoom</span>
+      <span id="status-keys">V: Select, drag to move | R: Room | W: Wall | D: Door | N: Window | L: Label | S: Sensor | Space+Drag: Pan | Scroll: Zoom</span>
     </footer>
 
   </div>

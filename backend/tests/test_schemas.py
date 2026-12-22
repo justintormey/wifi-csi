@@ -208,6 +208,9 @@ class TestSensorStatus:
             "rssi": -45,
             "packets_per_sec": 98.5,
             "online": True,
+            "label": "Floor 1 RX-A",
+            "x": 0.3,
+            "y": 0.4,
         }
         model = SensorStatus(**data)
         assert model.model_dump() == data

@@ -34,12 +34,14 @@ from backend.server.schemas import (
     CalibrationStartRequest,
     CalibrationStatus,
     CalibrationSubmitRequest,
+    FloorplanSave,
     GridPoint as GridPointSchema,
     SensorStatus,
     SystemStatus,
     ZoneRecalRequest,
     ZoneRecalResult as ZoneRecalResultSchema,
 )
+from backend.server.floorplan_store import FloorplanError, save_floor
 from backend.server.ws_manager import WebSocketManager
 from backend.tracker.fingerprint_db import FingerprintDB
 
@@ -193,6 +195,38 @@ async def system_status():
 async def list_sensors():
     """List all sensors with status."""
     return _build_sensor_list()
+
+
+@app.put("/api/floorplan/{floor}")
+async def save_floorplan(floor: int, body: FloorplanSave):
+    """Save one floor from the editor: its SVG, room boxes and board positions."""
+    if floor not in (1, 2, 3):
+        return JSONResponse(status_code=404, content={"detail": f"No floor {floor}"})
+    configured = {
+        s["mac"].lower(): s for s in _state.sensors_config.get("sensors", [])
+    }
+    unknown = [p.mac for p in body.sensors if p.mac.lower() not in configured]
+    if unknown:
+        return JSONResponse(
+            status_code=400,
+            content={"detail": f"Not in sensors.yaml: {', '.join(unknown)}"},
+        )
+    positions = {p.mac.lower(): (p.x, p.y) for p in body.sensors}
+    try:
+        written = save_floor(
+            floor=floor,
+            svg=body.svg,
+            rooms=[r.model_dump() for r in body.rooms],
+            sensors=positions,
+            dashboard_dir=DASHBOARD_DIR,
+            config_dir=CONFIG_DIR,
+        )
+    except FloorplanError as exc:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+    for mac, (x, y) in positions.items():
+        configured[mac]["position"] = {"x": round(x, 2), "y": round(y, 2)}
+    logger.info("Floor %d plan saved from the editor: %s", floor, ", ".join(written))
+    return {"floor": floor, "written": written}
 
 
 @app.get("/api/calibration/status", response_model=list[CalibrationStatus])
@@ -580,6 +614,7 @@ def _build_sensor_list() -> list[SensorStatus]:
     metrics = _state.sensor_metrics()
     configured = _state.sensors_config.get("sensors", [])
     boards = [(s["mac"], s["role"], s["floor"]) for s in configured]
+    by_mac = {s["mac"]: s for s in configured}
     known = {mac for mac, _, _ in boards}
     boards += [
         (mac, "rx", min(max(m.floor_id, 1), 3))
@@ -601,6 +636,9 @@ def _build_sensor_list() -> list[SensorStatus]:
                 rssi=m.rssi if seen else None,
                 packets_per_sec=round(m.packets_per_sec, 1) if online else 0.0,
                 online=online,
+                label=by_mac.get(mac, {}).get("label"),
+                x=(by_mac.get(mac, {}).get("position") or {}).get("x"),
+                y=(by_mac.get(mac, {}).get("position") or {}).get("y"),
             )
         )
     return sensors
@@ -663,6 +701,19 @@ async def dashboard_index():
     """Dashboard page, marked live so it never starts or falls back to the demo."""
     html = (DASHBOARD_DIR / "index.html").read_text(encoding="utf-8")
     return html.replace("<head>", '<head>\n  <meta name="csi-mode" content="live">', 1)
+
+
+@app.middleware("http")
+async def _revalidate_dashboard_files(request, call_next):
+    """Make browsers check for a newer floor plan or config on every load.
+
+    The editor rewrites these files while the hub runs, so a cached copy
+    would show the old map. Unchanged files still come back as 304.
+    """
+    response = await call_next(request)
+    if request.url.path.endswith((".svg", ".js", ".css", ".html")) or request.url.path == "/":
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 app.mount("/", StaticFiles(directory=DASHBOARD_DIR), name="dashboard")

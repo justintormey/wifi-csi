@@ -135,6 +135,7 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 - ✅ **Floor 1 boards flashed** (0.11.0): ESP32-CAM sender + 3 XIAO ESP32-S3 receivers, live packets at the hub (`firmware/flash-desk.sh`, `docs/deployment-runbook.md`)
 - ⏳ **Real tracking on live hardware**: positions not real yet (calibration not wired)
 - 🔒 **Real floor plans stay off GitHub** (public repo): the hub gets them from the gitignored `.local/overlay/` via `deploy-mac-hub.sh` (0.13.0)
+- ✅ **Map editing on the hub** (0.14.0): `/editor.html` loads a floor, drag boards/rooms/labels, Save to hub writes the overlay files on jmini; deploys pull those edits back into `.local/overlay/`
 - ⏳ **Setup guide for Saturday project** — needs writing
 
 ## Key Decisions & Non-Obvious Choices

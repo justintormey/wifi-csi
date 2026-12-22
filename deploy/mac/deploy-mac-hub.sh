@@ -16,6 +16,18 @@ ROOT=/opt/homeserver/wifi-csi
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 ssh "$HUB_SSH" "mkdir -p $ROOT/app $ROOT/log $ROOT/broker && chmod 700 $ROOT/broker"
+# The editor page saves floor plans, room boxes and board positions straight
+# into the hub's copies of the overlay files. Bring back any hub copy that is
+# newer than the local one first, so this deploy does not undo those edits.
+if [ -d "$REPO/.local/overlay" ]; then
+    (cd "$REPO/.local/overlay" && find . -type f ! -name .DS_Store | sed 's|^\./||') | while read -r f; do
+        before=$(stat -f %m "$REPO/.local/overlay/$f")
+        rsync -a --update "$HUB_SSH:$ROOT/app/$f" "$REPO/.local/overlay/$f" 2>/dev/null || true
+        if [ "$(stat -f %m "$REPO/.local/overlay/$f")" != "$before" ]; then
+            echo "Kept the hub's newer $f (edited in the editor)"
+        fi
+    done
+fi
 rsync -a --delete --exclude __pycache__ --exclude .DS_Store --exclude node_modules \
     --exclude 'dashboard/tests' --exclude 'backend/tests' --exclude '/data' \
     "$REPO/VERSION" "$REPO/backend" "$REPO/dashboard" "$REPO/tools" "$REPO/deploy" \

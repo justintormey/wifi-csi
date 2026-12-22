@@ -647,3 +647,49 @@ html, body {
 #canvas-container.panning:active {
   cursor: grabbing;
 }
+
+/* Hub load/save */
+.hub-controls select { width: 110px; }
+.hub-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The drawn plan loaded from the hub: shown, not editable */
+#background-layer {
+  pointer-events: none;
+  opacity: 0.75;
+}
+#background-layer .wall,
+#background-layer .wall-interior {
+  stroke: rgba(0, 255, 255, 0.45);
+  stroke-width: 3;
+  fill: none;
+}
+#background-layer .wall-exterior {
+  stroke: rgba(0, 255, 255, 0.85);
+  stroke-width: 6;
+  fill: none;
+}
+#background-layer .stairwell {
+  stroke: rgba(255, 200, 0, 0.5);
+  stroke-width: 1.5;
+  fill: none;
+}
+#background-layer .floor-bg { fill: none; }
+#background-layer text { fill: rgba(0, 255, 255, 0.35); font-size: 18px; }
+
+/* Boards: big enough to grab on a whole-house plan */
+#editor-svg .sensor-tx { r: 16px; }
+#editor-svg .sensor-rx { r: 13px; }
+#editor-svg .sensor-name {
+  fill: #fff;
+  font-size: 30px;
+  font-weight: bold;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: #000;
+  stroke-width: 3px;
+}
+#canvas-container.tool-select [data-id] { cursor: move; }

@@ -2,6 +2,21 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.14.0] - 2026-12-22
+
+The editor page edits the floor the dashboard shows and saves it to the hub.
+
+### Added
+- Editor: Floor picker with Load from hub and Save to hub. A floor loads as the dashboard shows it: the drawn plan is a fixed background, and rooms, labels and boards are editable. Boards come from `/api/sensors` with their names and positions.
+- Editor: drag to move anything in Select mode.
+- `PUT /api/floorplan/<floor>` saves the floor's SVG, its room boxes in `dashboard/js/config.js` and board positions in `backend/config/sensors.yaml` (text edits; comments stay). It checks everything before writing anything.
+- `/api/sensors` includes each board's label and x/y from `sensors.yaml`.
+
+### Changed
+- The editor starts from the hub's floor 1, not an old drawing kept in the browser. Unsaved edits are still restored.
+- The hub tells browsers to revalidate `.svg`, `.js`, `.css` and `.html` files, so a saved plan shows up on reload.
+- `deploy-mac-hub.sh` first copies back any hub overlay file newer than the local one, so a deploy keeps edits made in the editor.
+
 ## [0.13.0] - 2026-12-21
 
 The hub can show the real house while this public repo keeps placeholder plans.

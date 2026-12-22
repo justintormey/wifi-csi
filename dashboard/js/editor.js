@@ -5,7 +5,13 @@
  * on an SVG canvas, then export valid SVG floor plan files and config.js entries.
  *
  * Coordinate system: 1 meter = 100 SVG units, origin at top-left.
+ *
+ * Served by the hub, it loads a floor as the dashboard shows it (the drawn
+ * plan stays as a fixed background; rooms, labels and boards are editable)
+ * and saves it back with PUT /api/floorplan/<floor>.
  */
+
+import { CONFIG } from './config.js';
 
 // ─────────────────────────────────────────────────
 // EditorState
@@ -29,6 +35,10 @@ const state = {
   snapEnabled: true,
   undoStack: [],
   redoStack: [],
+  // Hub floor being edited: the floor id, the SVG it came from, unsaved edits
+  hubFloor: null,
+  template: null,
+  dirty: false,
   // Viewport transform
   panX: 0,
   panY: 0,
@@ -44,7 +54,7 @@ function toMeters(svgUnits) {
 }
 
 function toSvg(meters) {
-  return meters * SCALE;
+  return Math.round(meters * SCALE * 100) / 100;
 }
 
 function pushUndo() {
@@ -57,6 +67,7 @@ function undo() {
   if (!state.undoStack.length) return;
   state.redoStack.push(JSON.stringify(state.elements));
   state.elements = JSON.parse(state.undoStack.pop());
+  markDirty();
   nextId = Math.max(nextId, ...state.elements.map(e => parseInt(e.id.split('_')[1]) || 0)) + 1;
   state.selectedId = null;
   render();
@@ -68,6 +79,7 @@ function redo() {
   if (!state.redoStack.length) return;
   state.undoStack.push(JSON.stringify(state.elements));
   state.elements = JSON.parse(state.redoStack.pop());
+  markDirty();
   nextId = Math.max(nextId, ...state.elements.map(e => parseInt(e.id.split('_')[1]) || 0)) + 1;
   state.selectedId = null;
   render();
@@ -75,9 +87,14 @@ function redo() {
   updateElementCount();
 }
 
+function markDirty() {
+  state.dirty = true;
+}
+
 function addElement(el) {
   pushUndo();
   state.elements.push(el);
+  markDirty();
   render();
   updateElementCount();
 }
@@ -86,6 +103,7 @@ function removeElement(id) {
   pushUndo();
   state.elements = state.elements.filter(e => e.id !== id);
   if (state.selectedId === id) state.selectedId = null;
+  markDirty();
   render();
   refreshPropertyPanel();
   updateElementCount();
@@ -111,6 +129,7 @@ function getSelected() {
 const svg = document.getElementById('editor-svg');
 const viewport = document.getElementById('viewport');
 const gridLayer = document.getElementById('grid-layer');
+const backgroundLayer = document.getElementById('background-layer');
 const previewLayer = document.getElementById('preview-layer');
 const container = document.getElementById('canvas-container');
 
@@ -194,7 +213,34 @@ function render() {
     if (el.id === state.selectedId) node.classList.add('selected');
     const layerName = layerForType(el.type);
     if (layers[layerName]) layers[layerName].appendChild(node);
+    if (el.type === 'sensor' && el.data.name) {
+      const tag = svgEl('text', { x: el.data.cx + 18, y: el.data.cy - 14, class: 'sensor-name' });
+      tag.textContent = el.data.name;
+      layers.sensors.appendChild(tag);
+    }
   }
+}
+
+/** Show the template's fixed drawing (everything but rooms, labels, boards). */
+function renderBackground() {
+  backgroundLayer.innerHTML = '';
+  if (!state.template) return;
+  const doc = new DOMParser().parseFromString(state.template, 'image/svg+xml');
+  const root = doc.querySelector('svg');
+  if (!root) return;
+  for (const child of [...root.children]) {
+    if (EDITABLE_GROUPS.some(cls => child.classList?.contains(cls))) continue;
+    backgroundLayer.appendChild(document.importNode(child, true));
+  }
+}
+
+// Groups the editor owns when a floor comes from the hub; the rest is background
+const EDITABLE_GROUPS = ['rooms', 'room-labels', 'sensors'];
+
+function boardName(label) {
+  // "Floor 1 RX-A, XIAO ESP32-S3 (north-west corner)" -> "RX-A"
+  const m = /\b(TX|RX-[A-Z0-9]+)\b/.exec(label || '');
+  return m ? m[1] : (label || '');
 }
 
 function layerForType(type) {
@@ -215,7 +261,7 @@ function createSvgNode(el) {
     case 'room': {
       const rect = svgEl('rect', {
         x: d.x, y: d.y, width: d.w, height: d.h,
-        class: 'room',
+        class: d.cls || 'room',
         'data-room': d.key || ''
       });
       return rect;
@@ -234,7 +280,7 @@ function createSvgNode(el) {
       return svgEl('line', { x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2, class: 'window' });
     }
     case 'label': {
-      const text = svgEl('text', { x: d.x, y: d.y, class: 'label' });
+      const text = svgEl('text', { x: d.x, y: d.y, class: d.cls || 'label' });
       text.textContent = d.text || 'Label';
       return text;
     }
@@ -250,6 +296,9 @@ function createSvgNode(el) {
 // ─── Mouse interaction ───
 
 let drawState = null; // {type, startX, startY}
+let dragState = null; // {id, startX, startY, orig, moved}
+
+const COORD_KEYS = { x: 'x', y: 'y', x1: 'x', y1: 'y', x2: 'x', y2: 'y', cx: 'x', cy: 'y' };
 let isPanning = false;
 let panStart = null;
 let spaceDown = false;
@@ -269,6 +318,11 @@ container.addEventListener('mousedown', (e) => {
   switch (state.activeTool) {
     case 'select':
       handleSelect(e, pt);
+      if (state.selectedId) {
+        const el = getSelected();
+        pushUndo();
+        dragState = { id: el.id, startX: pt.x, startY: pt.y, orig: { ...el.data }, moved: false };
+      }
       break;
     case 'room':
       drawState = { type: 'room', startX: pt.x, startY: pt.y };
@@ -302,6 +356,21 @@ container.addEventListener('mousemove', (e) => {
     return;
   }
 
+  if (dragState) {
+    const el = state.elements.find(x => x.id === dragState.id);
+    const dx = pt.x - dragState.startX;
+    const dy = pt.y - dragState.startY;
+    if (el && (dx || dy)) {
+      for (const [k, axis] of Object.entries(COORD_KEYS)) {
+        if (k in dragState.orig) el.data[k] = dragState.orig[k] + (axis === 'x' ? dx : dy);
+      }
+      dragState.moved = true;
+      render();
+      refreshPropertyPanel();
+    }
+    return;
+  }
+
   if (drawState) {
     previewLayer.innerHTML = '';
     if (drawState.type === 'room') {
@@ -326,6 +395,17 @@ container.addEventListener('mouseup', (e) => {
     isPanning = false;
     panStart = null;
     container.classList.remove('panning');
+    return;
+  }
+
+  if (dragState) {
+    if (dragState.moved) {
+      markDirty();
+      setStatus('Moved');
+    } else {
+      state.undoStack.pop();
+    }
+    dragState = null;
     return;
   }
 
@@ -419,6 +499,7 @@ const propGroups = {
   rect: document.getElementById('prop-group-rect'),
   line: document.getElementById('prop-group-line'),
   circle: document.getElementById('prop-group-circle'),
+  board: document.getElementById('prop-group-board'),
   subtype: document.getElementById('prop-group-subtype'),
   sensorType: document.getElementById('prop-group-sensor-type'),
 };
@@ -476,7 +557,11 @@ function refreshPropertyPanel() {
       break;
     case 'sensor':
       propGroups.circle.hidden = false;
-      propGroups.sensorType.hidden = false;
+      propGroups.sensorType.hidden = !!el.data.mac;
+      if (el.data.mac) {
+        propGroups.board.hidden = false;
+        document.getElementById('prop-board').textContent = `${el.data.label || el.data.name} (${el.data.mac})`;
+      }
       document.getElementById('prop-cx').value = toMeters(el.data.cx);
       document.getElementById('prop-cy').value = toMeters(el.data.cy);
       document.getElementById('prop-sensor-type').value = el.subtype || 'tx';
@@ -493,6 +578,7 @@ function bindPropInputs() {
       if (!sel) return;
       pushUndo();
       fn(sel, el.value);
+      markDirty();
       render();
       refreshPropertyPanel();
     });
@@ -527,7 +613,62 @@ function bindPropInputs() {
 // Exporter
 // ─────────────────────────────────────────────────
 
+function editableNode(doc, el) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const node = createSvgNode(el);
+  const out = doc.createElementNS(NS, node.tagName);
+  for (const a of node.attributes) out.setAttribute(a.name, a.value);
+  out.textContent = node.textContent;
+  if (el.type === 'sensor' && el.data.mac) out.setAttribute('data-mac', el.data.mac);
+  return out;
+}
+
+/** The hub floor's own SVG with the editable groups rewritten. */
+function generateSvgFromTemplate() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const doc = new DOMParser().parseFromString(state.template, 'image/svg+xml');
+  const root = doc.querySelector('svg');
+  const group = (cls, before) => {
+    let g = [...root.children].find(c => c.tagName === 'g' && c.classList.contains(cls) && !c.hasAttribute('clip-path'));
+    if (!g || cls === 'walls' || cls === 'doors' || cls === 'windows') {
+      g = doc.createElementNS(NS, 'g');
+      g.setAttribute('class', cls);
+      root.insertBefore(g, before || null);
+    }
+    return g;
+  };
+  const firstGroup = [...root.children].find(c => c.tagName === 'g');
+  const rooms = group('rooms', firstGroup);
+  const labels = group('room-labels');
+  const sensors = group('sensors');
+  for (const g of [rooms, labels, sensors]) g.replaceChildren();
+  for (const type of ['wall', 'door', 'window']) {
+    const items = state.elements.filter(e => e.type === type);
+    if (!items.length) continue;
+    const g = group(`${type}s`, labels);
+    for (const el of items) g.appendChild(editableNode(doc, el));
+  }
+  const into = { room: rooms, label: labels, sensor: sensors };
+  for (const el of state.elements) {
+    if (into[el.type]) into[el.type].appendChild(editableNode(doc, el));
+  }
+  // One element per line, indented like the rest of the file
+  for (const g of root.querySelectorAll(':scope > g')) {
+    if (g.children.length && !g.firstChild.nodeValue?.includes('\n')) {
+      for (const c of [...g.children]) g.insertBefore(doc.createTextNode('\n    '), c);
+      g.appendChild(doc.createTextNode('\n  '));
+    }
+  }
+  for (const n of [...root.childNodes]) {
+    if (n.nodeType === 8 && /Generated by/.test(n.data)) {
+      n.data = ' Generated by .local/floorplans.py, then edited in the floor plan editor. ';
+    }
+  }
+  return new XMLSerializer().serializeToString(root);
+}
+
 function generateSvg() {
+  if (state.template) return generateSvgFromTemplate();
   const w = state.floorWidth * SCALE;
   const h = state.floorHeight * SCALE;
 
@@ -685,6 +826,9 @@ function importSvg(svgText) {
   pushUndo();
   state.elements = [];
   state.selectedId = null;
+  state.hubFloor = null;
+  state.template = null;
+  renderBackground();
 
   // Import rooms
   for (const rect of doc.querySelectorAll('.rooms rect.room')) {
@@ -767,6 +911,116 @@ function importSvg(svgText) {
 }
 
 // ─────────────────────────────────────────────────
+// Hub: load a floor as the dashboard shows it, save it back
+// ─────────────────────────────────────────────────
+
+function hubFloorConfig(id) {
+  return CONFIG.floors.find(f => f.id === id);
+}
+
+async function loadFromHub(floorId) {
+  const floor = hubFloorConfig(floorId);
+  if (!floor) { setStatus(`No floor ${floorId} in config.js`); return; }
+  setStatus(`Loading ${floor.name} from the hub...`);
+  let svgText, boards;
+  try {
+    const resp = await fetch(floor.svgPath, { cache: 'no-store' });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${floor.svgPath}`);
+    svgText = await resp.text();
+    const sresp = await fetch('/api/sensors', { cache: 'no-store' });
+    boards = sresp.ok ? await sresp.json() : [];
+  } catch (err) {
+    setStatus(`Load failed: ${err.message}`);
+    return;
+  }
+  const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  if (!doc.querySelector('svg')) { setStatus('Load failed: not an SVG'); return; }
+
+  const roomClass = {};
+  for (const r of doc.querySelectorAll('.rooms rect')) roomClass[r.getAttribute('data-room')] = r.getAttribute('class');
+
+  const elements = [];
+  for (const [key, r] of Object.entries(floor.rooms || {})) {
+    elements.push({
+      id: genId(), type: 'room',
+      data: { x: toSvg(r.x), y: toSvg(r.y), w: toSvg(r.w), h: toSvg(r.h), key, label: r.label || key, cls: roomClass[key] || 'room' },
+    });
+  }
+  for (const t of doc.querySelectorAll('.room-labels text')) {
+    elements.push({
+      id: genId(), type: 'label',
+      data: { x: +t.getAttribute('x'), y: +t.getAttribute('y'), text: t.textContent, cls: t.getAttribute('class') || 'label' },
+    });
+  }
+  const unplaced = [];
+  for (const b of boards.filter(b => b.floor === floorId)) {
+    if (b.x == null || b.y == null) { unplaced.push(b.mac); continue; }
+    elements.push({
+      id: genId(), type: 'sensor', subtype: b.role,
+      data: { cx: toSvg(b.x), cy: toSvg(b.y), mac: b.mac, label: b.label || '', name: boardName(b.label) || b.mac },
+    });
+  }
+
+  state.hubFloor = floorId;
+  state.template = svgText;
+  state.floorName = floor.name;
+  state.floorWidth = floor.width;
+  state.floorHeight = floor.height;
+  state.elements = elements;
+  state.selectedId = null;
+  state.undoStack.length = 0;
+  state.redoStack.length = 0;
+  state.dirty = false;
+  syncFloorInputs();
+  updateViewBox();
+  renderBackground();
+  render();
+  refreshPropertyPanel();
+  updateElementCount();
+  saveToStorage();
+  const n = elements.filter(e => e.type === 'sensor').length;
+  setStatus(`${floor.name}: ${n} boards. Drag a board to where it really is, then Save to hub.` +
+    (unplaced.length ? ` No position yet: ${unplaced.join(', ')}` : ''));
+}
+
+async function saveToHub() {
+  if (!state.hubFloor) { setStatus('Load a floor from the hub first'); return; }
+  const rooms = state.elements.filter(e => e.type === 'room').map(e => ({
+    key: e.data.key, label: e.data.label,
+    x: toMeters(e.data.x), y: toMeters(e.data.y), w: toMeters(e.data.w), h: toMeters(e.data.h),
+  }));
+  const sensors = state.elements.filter(e => e.type === 'sensor' && e.data.mac).map(e => ({
+    mac: e.data.mac, x: toMeters(e.data.cx), y: toMeters(e.data.cy),
+  }));
+  setStatus('Saving...');
+  try {
+    const resp = await fetch(`/api/floorplan/${state.hubFloor}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ svg: generateSvg(), rooms, sensors }),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail || body);
+      setStatus(`Save failed: ${detail}`);
+      return;
+    }
+    state.dirty = false;
+    saveToStorage();
+    setStatus(`Saved ${state.floorName} to the hub (${sensors.length} boards, ${rooms.length} rooms). Reload the dashboard to see it.`);
+  } catch (err) {
+    setStatus(`Save failed: ${err.message}`);
+  }
+}
+
+function syncFloorInputs() {
+  document.getElementById('floor-name').value = state.floorName;
+  document.getElementById('floor-width').value = state.floorWidth;
+  document.getElementById('floor-height').value = state.floorHeight;
+  if (state.hubFloor) document.getElementById('hub-floor').value = String(state.hubFloor);
+}
+
+// ─────────────────────────────────────────────────
 // UI Wiring
 // ─────────────────────────────────────────────────
 
@@ -825,6 +1079,27 @@ function init() {
     updateViewBox();
   });
 
+  // Hub floor picker
+  const hubSelect = document.getElementById('hub-floor');
+  for (const f of CONFIG.floors) {
+    const opt = document.createElement('option');
+    opt.value = String(f.id);
+    opt.textContent = f.name;
+    hubSelect.appendChild(opt);
+  }
+  const confirmDiscard = () => !state.dirty || confirm('Discard the unsaved changes on this floor?');
+  hubSelect.addEventListener('change', () => {
+    if (!confirmDiscard()) { hubSelect.value = String(state.hubFloor || ''); return; }
+    loadFromHub(+hubSelect.value);
+  });
+  document.getElementById('btn-hub-load').addEventListener('click', () => {
+    if (confirmDiscard()) loadFromHub(+hubSelect.value);
+  });
+  document.getElementById('btn-hub-save').addEventListener('click', saveToHub);
+  window.addEventListener('beforeunload', (e) => {
+    if (state.dirty && state.hubFloor) { saveToStorage(); }
+  });
+
   // Action buttons
   document.getElementById('btn-undo').addEventListener('click', undo);
   document.getElementById('btn-redo').addEventListener('click', redo);
@@ -837,6 +1112,7 @@ function init() {
     pushUndo();
     state.elements = [];
     state.selectedId = null;
+    markDirty();
     render();
     refreshPropertyPanel();
     updateElementCount();
@@ -916,14 +1192,20 @@ function init() {
   // Bind property panel inputs
   bindPropInputs();
 
-  // localStorage persistence
-  loadFromStorage();
+  // localStorage persistence: unsaved hub edits come back; otherwise start
+  // from the hub's current floor 1, never from an old drawing
+  const restored = loadFromStorage();
 
   // Initialize view
   updateViewBox();
+  renderBackground();
   render();
   updateElementCount();
-  setStatus('Ready — draw rooms, walls, doors, windows, labels, and sensors');
+  if (restored) {
+    setStatus(`${state.floorName}: unsaved changes restored. Save to hub, or Load from hub to start over.`);
+  } else {
+    loadFromHub(CONFIG.floors[0].id);
+  }
 
   // Auto-save
   setInterval(saveToStorage, 5000);
@@ -943,6 +1225,9 @@ function saveToStorage() {
       floorHeight: state.floorHeight,
       elements: state.elements,
       nextId,
+      hubFloor: state.hubFloor,
+      template: state.template,
+      dirty: state.dirty,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch (e) { /* quota exceeded — ignore */ }
@@ -951,17 +1236,21 @@ function saveToStorage() {
 function loadFromStorage() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
+    if (!raw) return false;
     const data = JSON.parse(raw);
+    if (!(data.hubFloor && data.dirty && data.template)) return false;
     state.floorName = data.floorName || 'New Floor';
     state.floorWidth = data.floorWidth || 18;
     state.floorHeight = data.floorHeight || 10.5;
     state.elements = data.elements || [];
     nextId = data.nextId || 1;
-    document.getElementById('floor-name').value = state.floorName;
-    document.getElementById('floor-width').value = state.floorWidth;
-    document.getElementById('floor-height').value = state.floorHeight;
+    state.hubFloor = data.hubFloor;
+    state.template = data.template;
+    state.dirty = true;
+    syncFloorInputs();
+    return true;
   } catch (e) { /* corrupt data — start fresh */ }
+  return false;
 }
 
 // Boot
