@@ -1,5 +1,6 @@
 """Tests for the FastAPI application (REST endpoints + WebSocket)."""
 
+import re
 import asyncio
 import time
 
@@ -168,6 +169,15 @@ class TestDashboard:
             assert resp.status_code == 200
             assert '<meta name="csi-mode" content="live">' in resp.text
             assert f'<meta name="csi-version" content="{VERSION}">' in resp.text
+
+    @pytest.mark.parametrize("page", ["/", "/editor.html", "/calibrate.html"])
+    def test_scripts_and_styles_get_a_new_address_each_version(self, client, page):
+        html = client.get(page).text
+        assets = re.findall(r'(?:href|src)="([^"]*(?:css|js)/[^"]+)"', html)
+        assert assets
+        for url in assets:
+            assert url.startswith(f"/v{VERSION}/")
+            assert client.get(url).status_code == 200
 
     def test_assets_are_served(self, client):
         assert client.get("/js/app.js").status_code == 200

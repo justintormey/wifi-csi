@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -802,6 +803,28 @@ def get_app_state() -> AppState:
 # Last, because the "/" mount catches every path not matched above.
 
 
+def _versioned_page(name: str) -> str:
+    """Page whose scripts, styles and page links are addressed by version.
+
+    Browsers may still hold copies saved before the hub sent Cache-Control,
+    and can reuse those for weeks. A new address per version bypasses them;
+    module imports are relative, so they follow along.
+    """
+    html = (DASHBOARD_DIR / name).read_text(encoding="utf-8")
+    html = re.sub(r'(href|src)="(css|js)/', rf'\1="/v{VERSION}/\2/', html)
+    return re.sub(r'href="(editor|calibrate)\.html"', rf'href="\1.html?v={VERSION}"', html)
+
+
+@app.get("/editor.html", response_class=HTMLResponse, include_in_schema=False)
+async def editor_page():
+    return _versioned_page("editor.html")
+
+
+@app.get("/calibrate.html", response_class=HTMLResponse, include_in_schema=False)
+async def calibrate_page():
+    return _versioned_page("calibrate.html")
+
+
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 @app.get("/index.html", response_class=HTMLResponse, include_in_schema=False)
 async def dashboard_index():
@@ -809,7 +832,7 @@ async def dashboard_index():
 
     It also carries the version it was served from, for the footer.
     """
-    html = (DASHBOARD_DIR / "index.html").read_text(encoding="utf-8")
+    html = _versioned_page("index.html")
     marks = (
         '<head>\n  <meta name="csi-mode" content="live">'
         f'\n  <meta name="csi-version" content="{VERSION}">'
@@ -832,4 +855,5 @@ async def _revalidate_dashboard_files(request, call_next):
 
 FIRMWARE_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/firmware", StaticFiles(directory=FIRMWARE_DIR), name="firmware")
+app.mount(f"/v{VERSION}", StaticFiles(directory=DASHBOARD_DIR), name="dashboard-versioned")
 app.mount("/", StaticFiles(directory=DASHBOARD_DIR), name="dashboard")

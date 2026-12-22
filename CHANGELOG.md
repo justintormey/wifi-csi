@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.17.2] - 2026-12-22
+
+### Fixed
+- After an update, a browser could keep using styles or scripts it saved weeks earlier. The hub now serves them from a new address for each version.
+
 ## [0.17.1] - 2026-12-22
 
 ### Added
