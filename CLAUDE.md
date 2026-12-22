@@ -4,7 +4,7 @@
 
 A passive WiFi-based people tracking and vital signs monitoring system for indoor spaces (3-story house, 3500 sq ft). Uses WiFi Channel State Information (CSI) extracted from ESP32-S3 boards to track room-level occupancy, breathing rate (±1–2 bpm), and heart rate (conditional, ~50–60% reliability). Zero cameras. Zero wearables.
 
-**Status:** Software complete and tested (666 tests passing). Hardware deployment pending. The codebase is production-ready; this project needs **QA validation, a crystal-clear Saturday-project setup guide (hardware + firmware + backend deployment), and rough-edge polish.**
+**Status:** Software complete and tested (717 backend tests passing at 0.17.3). Floor 1 runs on real boards and has had its first calibration; accuracy is still rough. The codebase is production-ready; this project needs **QA validation and rough-edge polish.**
 
 ## Tech Stack
 
@@ -84,7 +84,7 @@ wifi-csi/
 │   │   ├── house.yaml          # Zone layout, floor definitions
 │   │   ├── sensors.yaml        # MAC → board role/floor mapping
 │   │   └── vitals.yaml         # BPM ranges, display thresholds
-│   └── tests/                  # 440+ tests, 21 test files
+│   └── tests/                  # 717 tests, 30 test files
 └── dashboard/
     ├── index.html              # Main HUD, WebSocket client
     ├── editor.html             # Fingerprint zone editor
@@ -124,9 +124,9 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 
 ## Current Status
 
-**🚧 Software Complete / Hardware Awaiting Deployment**
+**🚧 Software Complete / Floor 1 Live, Accuracy Still Rough**
 
-- ✅ All modules built and tested (666 passing tests)
+- ✅ All modules built and tested (717 passing backend tests)
 - ✅ Dashboard complete with simulator fallback
 - ✅ Tracker (KNN, particle filter, floor detection, NMF occupancy)
 - ✅ Vitals (breathing FFT, heart rate CWT, motion detection)
@@ -137,7 +137,7 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 - ✅ **Floor 1 calibrated** (0.17.0): about 2.3 m median error, right room about half the time (leave-one-spot-out); `dashboard/js/walls.js` keeps dots inside rooms, using `waypoints` in `config.js` as doorways
 - 🔒 **Real floor plans stay off GitHub** (public repo): the hub gets them from the gitignored `.local/overlay/` via `deploy-mac-hub.sh` (0.13.0)
 - ✅ **Map editing on the hub** (0.14.0): `/editor.html` loads a floor, drag boards/rooms/labels, Save to hub writes the overlay files on jmini; deploys pull those edits back into `.local/overlay/`
-- ⏳ **Setup guide for Saturday project** — needs writing
+- ✅ **Setup guides written**: `docs/deployment-runbook.md` (short checklist for the jmini hub), `docs/installation.md` (from scratch with a Raspberry Pi, plus troubleshooting), `docs/hardware-setup.md` (placement and mounting), `docs/calibration-guide.md` (use the phone page described at the top)
 
 ## Key Decisions & Non-Obvious Choices
 
@@ -161,15 +161,8 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 
 ### What Needs Doing
 
-1. **QA & Code Review** — Run test suite (`pytest backend/tests/`), verify all 440+ tests pass on your machine.
-2. **Setup Guide (Critical)** — Write a step-by-step "Saturday project" guide:
-   - Hardware: Which pins on ESP32, how to mount on ceiling/walls, which USB port on RPi
-   - Firmware: How to flash firmware to each board, config.h edits (SSID, MQTT IP, floor ID), menuconfig options
-   - Backend: RPi setup (Mosquitto, Python venv, systemd service), firewall rules, mDNS check
-   - Dashboard: Start backend + frontend server, what to expect on first run
-   - Troubleshooting: Common issues (MQTT connection, CSI callback, WebSocket), logs to check
-   - Include wiring diagrams and photos (if available)
-3. **Polish** — Check for TODOs in code, remove dead imports, tidy any rough edges
+1. **QA & Code Review** — Run test suite (`pytest backend/tests/`), verify all 717 tests pass on your machine (3 more are skipped without an MQTT broker and backend on localhost).
+2. **Polish** — Check for TODOs in code, remove dead imports, tidy any rough edges
 
 ### Where Simulation Happens
 
