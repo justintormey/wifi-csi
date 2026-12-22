@@ -167,11 +167,11 @@ class TestValidation:
 
     def test_x_out_of_bounds_rejected(self):
         with pytest.raises(ValidationError):
-            PersonPosition(**_make_person(x=20.0))
+            PersonPosition(**_make_person(x=31.0))
 
     def test_y_out_of_bounds_rejected(self):
         with pytest.raises(ValidationError):
-            PersonPosition(**_make_person(y=20.0))
+            PersonPosition(**_make_person(y=31.0))
 
     def test_negative_stationary_duration_rejected(self):
         with pytest.raises(ValidationError):

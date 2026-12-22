@@ -16,6 +16,7 @@ import argparse
 import asyncio
 import logging
 import math
+import os
 import signal
 import sys
 import time
@@ -45,6 +46,7 @@ from backend.tracker.floor_detector import (
     load_transition_zones,
 )
 from backend.tracker.fingerprint_db import FloorDB
+from backend.tracker.live_fingerprint import FingerprintService, FloorTracker
 from backend.tracker.localization import localize
 from backend.tracker.occupancy import OccupancyDetector
 from backend.tracker.particle_filter import FloorBounds, ParticleFilter
@@ -73,6 +75,14 @@ QUEUE_POLL_S = 2.0  # how often the loop wakes up when no packets arrive
 # from these packets are labelled "simulated" all the way to the dashboard.
 SIMULATED_MAC_PREFIX = "aa:bb:cc:dd:"
 
+# Calibration walks (real positions in the house): the hub's data folder, never git
+CALIBRATION_DIR = Path(
+    os.environ.get(
+        "WIFI_CSI_CALIBRATION_DIR",
+        Path(__file__).resolve().parent.parent / "data" / "calibration",
+    )
+)
+
 
 def _load_config(name: str) -> dict[str, Any]:
     path = CONFIG_DIR / name
@@ -99,9 +109,13 @@ class FloorPipeline:
         house_config: dict[str, Any],
         floor_db: Optional[FloorDB] = None,
         vitals_config: Optional[VitalsConfig] = None,
+        tracker: Optional[FloorTracker] = None,
     ) -> None:
         self.floor_id = floor_id
         self.floor_db = floor_db
+        # Live packets go to the calibration-based tracker; without one a live
+        # floor reports "uncalibrated" instead of guessing.
+        self.tracker = tracker
         self.bounds = FloorBounds.from_house_config(house_config, floor_id)
         self._vitals_config = vitals_config or VitalsConfig()
 
@@ -181,6 +195,12 @@ class FloorPipeline:
         self._frame_count += 1
 
         amplitude = packet.amplitude_array
+        if source == "live":
+            # Real boards: no made-up people, occupancy or vitals. Only the
+            # calibration tracker speaks for live data.
+            if self.tracker is not None:
+                self.tracker.add(now, packet.rx_mac, amplitude)
+            return
         phase = packet.phase_array
 
         # Buffer for feature extraction
@@ -231,9 +251,47 @@ class FloorPipeline:
                 breathing_freq_hz=breathing_freq,
             )
 
+    def _live_frame(self, now: float) -> TrackingFrame:
+        """Only what the calibration supports; nothing when it supports nothing."""
+        st = self.tracker.state() if self.tracker is not None else None
+        people: list[PersonPosition] = []
+        status = st.status if st is not None else "uncalibrated"
+        if st is not None and st.present and st.location is not None:
+            loc = st.location
+            people.append(
+                PersonPosition(
+                    id="p1",
+                    x=round(loc.x, 2),
+                    y=round(loc.y, 2),
+                    position_confidence=round(loc.confidence, 3),
+                    uncertainty_radius_m=round(loc.uncertainty_m, 2),
+                    is_stationary=not st.moving,
+                    stationary_duration_s=round(st.stationary_s, 1),
+                    breathing=BreathingData(
+                        rate_bpm=st.breathing_bpm,
+                        confidence=round(st.breathing_confidence, 3),
+                    ),
+                    heartrate=HeartrateData(rate_bpm=0, confidence=0.0, display=False),
+                )
+            )
+        tracking = status == "tracking"
+        return TrackingFrame(
+            timestamp=now,
+            floor=self.floor_id,
+            source="live",
+            status=status,
+            presence=st.present if (st is not None and tracking) else None,
+            missing_receivers=st.missing if st is not None else [],
+            people=people,
+            occupancy_estimate=len(people),
+            occupancy_confidence=round(st.presence_confidence, 3) if (st and tracking) else 0.0,
+        )
+
     def build_tracking_frame(self) -> TrackingFrame:
         """Assemble current state into a TrackingFrame for WebSocket broadcast."""
         now = time.time()
+        if self.source == "live":
+            return self._live_frame(now)
         people: list[PersonPosition] = []
 
         for pid in sorted(self.particle_filters.keys()):
@@ -334,6 +392,7 @@ class FloorPipeline:
             timestamp=now,
             floor=self.floor_id,
             source=self.source,
+            status=self.source,
             people=people,
             occupancy_estimate=self.last_occupancy_estimate,
             occupancy_confidence=round(self.last_occupancy_confidence, 3),
@@ -429,12 +488,14 @@ class Pipeline:
 
         # Per-floor pipelines
         floor_ids = get_floor_ids(house_config)
+        self.fingerprints = FingerprintService(floor_ids, CALIBRATION_DIR)
         self.floor_pipelines: dict[int, FloorPipeline] = {}
         for fid in floor_ids:
             self.floor_pipelines[fid] = FloorPipeline(
                 floor_id=fid,
                 house_config=house_config,
                 vitals_config=vitals_config,
+                tracker=self.fingerprints.get(fid),
             )
 
         # Floor detector (cross-floor)
@@ -628,6 +689,7 @@ async def lifespan_with_pipeline(app_instance):
         vitals_config=vitals_config,
     )
     state.sensor_metrics = lambda: _pipeline.mqtt_listener.sensor_metrics
+    state.fingerprints = _pipeline.fingerprints
     await _pipeline.start()
 
     logger.info(

@@ -71,10 +71,28 @@ describe('hub mode', () => {
     expect(document.querySelector('#occupancy-count').textContent).toBe('--');
   });
 
+  it('shows no people from live data until the floor is calibrated', async () => {
+    app = await boot({ live: true });
+    const ws = MockWebSocket.latest;
+    ws.triggerMessage(makePayload({ source: 'live', status: 'uncalibrated', people: [makePerson('p1')] }));
+    expect(badge()).toBe('LIVE');
+    expect(dots()).toBe(0);
+    expect(document.querySelector('#occupancy-count').textContent).toBe('--');
+    expect(document.querySelector('#occupancy-label').textContent).toBe('not calibrated');
+    expect(document.querySelector('#vitals-list').textContent).toContain('Not calibrated');
+
+    ws.triggerMessage(makePayload({ source: 'live', status: 'receiver_missing', missing_receivers: ['aa'] }));
+    expect(document.querySelector('#vitals-list').textContent).toContain('Not sending: aa');
+
+    ws.triggerMessage(makePayload({ source: 'live', status: 'tracking', presence: false, people: [] }));
+    expect(document.querySelector('#occupancy-count').textContent).toBe('0');
+    expect(document.querySelector('#occupancy-label').textContent).toBe('nobody here');
+  });
+
   it('clears readings and stays off the simulator when the hub goes away', async () => {
     app = await boot({ live: true });
     const ws = MockWebSocket.latest;
-    ws.triggerMessage(makePayload({ source: 'live', people: [makePerson('p1')] }));
+    ws.triggerMessage(makePayload({ source: 'live', status: 'tracking', presence: true, people: [makePerson('p1')] }));
     expect(dots()).toBe(1);
 
     MockWebSocket.nextBehavior = 'error';

@@ -2,7 +2,7 @@
 
 > **The hub does not have to be a Raspberry Pi.** The default hub is now an always-on Mac (`jmini`), set up by `deploy/mac/deploy-mac-hub.sh`; see [`deployment-runbook.md`](deployment-runbook.md). Where this page says RPi or `csi-hub.local:8000`, read `jmini.local:8770`. The Pi steps still apply if you choose a Pi.
 >
-> **Not usable yet:** nothing feeds live packets into a calibration session, and the tracker does not load the result. See section 4 of the runbook.
+> **Use the phone page instead (0.16.0).** Open `http://<hub>:8770/calibrate.html` on a phone: tap where you stand, press Record spot, stand still 10 s; 3 or more spots per room; then record the empty floor once (everyone off the floor). The hub saves it in `data/calibration/floor_<n>.json` and tracking starts as soon as there are 3 spots and an empty recording. The grid procedure below is the older design and does not drive the live tracker.
 
 How to calibrate the WiFi CSI system for accurate position tracking. Calibration builds a fingerprint database that maps CSI signal patterns to known physical locations — without it, the tracker has nothing to match against.
 

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Calibrate · WiFi CSI</title>
+  <link rel="stylesheet" href="css/floorplan.css">
+  <link rel="stylesheet" href="css/calibrate.css">
+</head>
+<body>
+  <header>
+    <div class="title">Calibrate</div>
+    <div class="floors" id="floors"></div>
+    <a class="back" href="./">Dashboard</a>
+  </header>
+
+  <section class="map-wrap" id="map-wrap">
+    <div id="map"></div>
+  </section>
+  <div class="hint" id="map-hint">Tap the map where you will stand.</div>
+
+  <section class="card" id="status-card" hidden>
+    <div class="big" id="status-big"></div>
+    <div class="small" id="status-small"></div>
+    <button class="ghost" id="cancel-btn">Cancel</button>
+  </section>
+
+  <section class="card">
+    <div class="step"><span>1</span> Spots</div>
+    <p>Tap where you will stand, press Record, then stand still with the phone at your chest for 10 seconds.
+       Aim for 3 or more spots in every room you use, and stand where people actually sit or work.</p>
+    <div class="row">
+      <button id="record-spot" disabled>Record spot</button>
+      <button class="danger" id="delete-spot" hidden>Delete this spot</button>
+    </div>
+    <div id="coverage"></div>
+  </section>
+
+  <section class="card">
+    <div class="step"><span>2</span> Empty floor</div>
+    <p>Everyone leaves this floor. Recording starts 30 seconds after you press the button and takes 30 seconds; the phone buzzes when it is done.</p>
+    <div class="row">
+      <button id="record-empty">Record empty floor</button>
+      <span class="small" id="empty-state"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="step"><span>3</span> Result</div>
+    <div id="ready"></div>
+    <div id="receivers" class="small"></div>
+    <div class="row"><button class="danger ghost" id="start-over">Start this floor over</button></div>
+  </section>
+
+  <script type="module" src="js/calibrate.js"></script>
+</body>
+</html>

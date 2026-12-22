@@ -17,8 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 # ── Floor dimension bounds (from house.yaml) ────────────────────
 # Largest floor is 15m x 12m.  We allow a small margin for tracking
 # noise that places dots slightly outside the strict floor boundary.
-MAX_X = 16.0
-MAX_Y = 13.0
+MAX_X = 30.0
+MAX_Y = 30.0
 
 
 # ── WebSocket payload models ────────────────────────────────────
@@ -85,6 +85,19 @@ class TrackingFrame(BaseModel):
         "none",
         description="Where the readings come from; 'none' means no sensor data",
     )
+    status: Literal[
+        "none", "simulated", "uncalibrated", "recording", "receiver_missing", "tracking"
+    ] = Field(
+        "none",
+        description=(
+            "What the readings can be trusted for. Live data shows people only "
+            "when 'tracking' (calibrated, every receiver sending)."
+        ),
+    )
+    presence: Optional[bool] = Field(
+        None, description="Someone on the floor; null when it cannot be told"
+    )
+    missing_receivers: list[str] = Field(default_factory=list)
     people: list[PersonPosition] = Field(default_factory=list)
     occupancy_estimate: int = Field(..., ge=0)
     occupancy_confidence: float = Field(..., ge=0.0, le=1.0)

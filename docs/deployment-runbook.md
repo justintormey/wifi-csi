@@ -100,10 +100,10 @@ Measure where they actually went and put those positions in the overlay's `senso
 
 Found while moving the hub, not fixed yet:
 
-- **Calibration is not connected to live packets.** The REST endpoints exist, but nothing feeds received packets into a calibration session, and the tracker never loads the fingerprint database. Until that is written, a person is always drawn at the center of the floor with 10% confidence.
-- **One person is always shown** while packets arrive, even in an empty room.
+- **Calibrate each floor from a phone** (0.16.0): open `http://<hub>:8770/calibrate.html`, record 3 or more spots per room you use and one empty-floor recording. Until then the dashboard says "not calibrated" and shows no people. Moving a receiver means starting that floor over.
+- **At most one person is shown.** Three links can tell whether someone is on the floor and roughly where, not how many.
 - **52 subcarriers, by decision.** The eeros run 2.4 GHz at 20 MHz with no setting to change it, and nodes sit on channels 1, 6 and 11. A 40 MHz channel would overlap two of them for every 2.4 GHz device in the house, so the system runs HT20: receivers send the 52 data subcarriers in frequency order and the backend accepts them. Packets with 114 (HT40) still parse.
-- **Breathing and heart rate assume one receiver at 100 packets a second.** With three receivers the packets share one buffer, so the rates come out wrong. Trust them with one receiver only.
+- **Breathing is per receiver** and shows only after 20 s of standing still with at least 40% confidence; heart rate is hidden on live data.
 
 ---
 

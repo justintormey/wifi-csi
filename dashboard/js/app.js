@@ -58,6 +58,8 @@ function cacheDom() {
     trackingOverlay:     $('#tracking-overlay'),
     occupancyCount:      $('#occupancy-count'),
     occupancyConfidence: $('#occupancy-confidence'),
+    occupancyLabel:      $('#occupancy-label'),
+    signalQualityTitle:  $('#signal-quality-title'),
     vitalsList:          $('#vitals-list'),
     signalQualityList:   $('#signal-quality-list'),
     scenarioSelect:      $('#scenario-select'),
@@ -243,11 +245,116 @@ function handlePayload(payload) {
 
 function renderPayload(payload) {
   if (!payload) return;
+  if (payload.source === 'live') {
+    renderLive(payload);
+    return;
+  }
+  setQualityTitle('Signal Quality');
+  if (dom.occupancyLabel) dom.occupancyLabel.textContent = 'people detected';
   updateTrackingDots(payload.people);
   updateVitalsPanel(payload.people);
   updateOccupancy(payload.occupancy_estimate, payload.occupancy_confidence);
   updateSignalQuality(payload.zone_signal_quality);
   updateStatusBar(payload);
+}
+
+// ── Live data: only what the calibration supports ────────────
+
+const LIVE_STATUS_TEXT = {
+  uncalibrated:     'Not calibrated. Open Calibrate to walk this floor.',
+  recording:        'Calibration recording in progress.',
+  receiver_missing: 'A receiver is not sending, so positions are off.',
+};
+
+// Calibration coverage per room, from the hub's recorded spots.
+const live = { floor: null, summary: null, labels: {}, fetchedAt: 0, busy: false };
+
+async function refreshCalibration(floorId) {
+  if (live.busy || (live.floor === floorId && performance.now() - live.fetchedAt < 5000)) return;
+  live.busy = true;
+  try {
+    const [cal, sensors] = await Promise.all([
+      fetch(`/api/fingerprints/${floorId}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null),
+      fetch('/api/sensors', { cache: 'no-store' }).then(r => r.ok ? r.json() : []),
+    ]);
+    live.summary = cal;
+    live.floor = floorId;
+    live.labels = Object.fromEntries((sensors || []).map(s => [s.mac, s.label || s.name || s.mac]));
+  } catch (err) {
+    live.summary = null;
+  } finally {
+    live.fetchedAt = performance.now();
+    live.busy = false;
+  }
+}
+
+function setQualityTitle(text) {
+  if (dom.signalQualityTitle) dom.signalQualityTitle.textContent = text;
+}
+
+function renderCoverage() {
+  setQualityTitle('Calibration');
+  const floor = CONFIG.floors.find(f => f.id === appState.currentFloor);
+  const cal = live.summary && live.floor === appState.currentFloor ? live.summary : null;
+  if (!dom.signalQualityList || !floor) return;
+  if (!cal) {
+    dom.signalQualityList.innerHTML = '<div class="vitals-empty">Loading…</div>';
+    return;
+  }
+  const perRoom = Object.fromEntries(Object.keys(floor.rooms).map(k => [k, 0]));
+  for (const spot of cal.spots) {
+    for (const [key, r] of Object.entries(floor.rooms)) {
+      if (spot.x >= r.x && spot.x <= r.x + r.w && spot.y >= r.y && spot.y <= r.y + r.h) {
+        perRoom[key]++;
+        break;
+      }
+    }
+  }
+  let html = `<div class="vital-label" style="margin-bottom:6px">${cal.spots.length} spots${cal.empty ? ', empty floor recorded' : ', no empty recording yet'}</div>`;
+  for (const [key, count] of Object.entries(perRoom)) {
+    const quality = Math.min(count / 3, 1);
+    const fillClass = quality >= 1 ? 'good' : (quality > 0 ? 'fair' : 'poor');
+    html += `
+      <div class="signal-bar" title="${count} spot${count === 1 ? '' : 's'}">
+        <span class="signal-bar-label">${esc(floor.rooms[key].label || key)}</span>
+        <div class="signal-bar-track">
+          <div class="signal-bar-fill ${fillClass}" style="width:${Math.round(quality * 100)}%"></div>
+        </div>
+      </div>`;
+  }
+  dom.signalQualityList.innerHTML = html;
+}
+
+function renderLive(payload) {
+  refreshCalibration(appState.currentFloor);
+  renderCoverage();
+  updateStatusBar(payload);
+
+  if (payload.status !== 'tracking') {
+    updateTrackingDots([]);
+    let text = LIVE_STATUS_TEXT[payload.status] || 'Not tracking.';
+    if (payload.status === 'receiver_missing' && payload.missing_receivers?.length) {
+      const names = payload.missing_receivers.map(m => live.labels[m] || m).join(', ');
+      text = `Not sending: ${names}. Positions resume when it is back.`;
+    }
+    dom.vitalsList.innerHTML = `<div class="vitals-empty">${esc(text)}</div>`;
+    dom.occupancyCount.textContent = '--';
+    if (dom.occupancyLabel) dom.occupancyLabel.textContent = payload.status === 'uncalibrated' ? 'not calibrated' : 'not tracking';
+    dom.occupancyConfidence.innerHTML = payload.status === 'uncalibrated'
+      ? '<a class="vital-label" href="calibrate.html" target="_blank" style="color:inherit">Calibrate this floor &rarr;</a>'
+      : '<span class="vital-label">Confidence</span><span class="vital-value low-confidence">--</span>';
+    return;
+  }
+
+  // One person at most: three links cannot count a crowd.
+  dom.occupancyCount.textContent = payload.presence ? '1+' : '0';
+  if (dom.occupancyLabel) dom.occupancyLabel.textContent = payload.presence ? 'someone here' : 'nobody here';
+  const conf = payload.occupancy_confidence ?? 0;
+  const confClass = conf < 0.5 ? 'low-confidence' : (conf < 0.75 ? 'experimental' : '');
+  dom.occupancyConfidence.innerHTML =
+    `<span class="vital-label">Confidence</span><span class="vital-value ${confClass}">${Math.round(conf * 100)}%</span>`;
+  updateTrackingDots(payload.people);
+  updateVitalsPanel(payload.people);
 }
 
 // ── Tracking Dots ────────────────────────────────────────────
@@ -413,7 +520,7 @@ function updateVitalsPanel(people) {
     // Breathing
     const brConf = person.breathing?.confidence ?? 0;
     const brVal = person.breathing?.rate_bpm;
-    const brDisplay = brVal != null
+    const brDisplay = (brVal != null && brVal > 0 && brConf > 0)
       ? `<span class="vital-value${brConf < 0.3 ? ' low-confidence' : ''}">${Math.round(brVal)}</span>`
       : '<span class="vital-value unavailable">--</span>';
 

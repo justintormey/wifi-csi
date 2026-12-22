@@ -14,13 +14,14 @@ import logging
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Literal, Optional
 
 import yaml
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from backend.calibration.builder import build_and_save, compute_coverage
 from backend.calibration.collector import CalibrationSession
@@ -96,6 +97,8 @@ class AppState:
         self.db_dir: Path = DEFAULT_DB_DIR
         # Boards that asked for firmware: mac -> what they last reported
         self.firmware_checkins: dict[str, dict[str, Any]] = {}
+        # Calibration walk and live tracker, set by the pipeline when it starts
+        self.fingerprints: Any = None
 
 
 _state = AppState()
@@ -269,6 +272,68 @@ async def save_floorplan(floor: int, body: FloorplanSave):
         configured[mac]["position"] = {"x": round(x, 2), "y": round(y, 2)}
     logger.info("Floor %d plan saved from the editor: %s", floor, ", ".join(written))
     return {"floor": floor, "written": written}
+
+
+# ── Calibration walk (live fingerprints) ──────────────────────────
+
+
+class FingerprintRecordRequest(BaseModel):
+    kind: Literal["spot", "empty"]
+    x: Optional[float] = Field(None, ge=0.0, le=60.0)
+    y: Optional[float] = Field(None, ge=0.0, le=60.0)
+    delay_s: float = Field(5.0, ge=0.0, le=120.0)
+
+
+def _floor_tracker(floor: int):
+    service = _state.fingerprints
+    if service is None:
+        raise HTTPException(status_code=503, detail="Tracking pipeline is not running")
+    tracker = service.get(floor)
+    if tracker is None:
+        raise HTTPException(status_code=404, detail=f"No floor {floor}")
+    return tracker
+
+
+@app.get("/api/fingerprints/{floor}")
+async def fingerprints_summary(floor: int):
+    """Spots recorded on a floor, the empty recording, receivers and any recording in progress."""
+    return _floor_tracker(floor).summary()
+
+
+@app.post("/api/fingerprints/{floor}/record")
+async def fingerprints_record(floor: int, body: FingerprintRecordRequest):
+    """Record a spot (someone standing still at x, y) or the empty floor, after delay_s."""
+    tracker = _floor_tracker(floor)
+    try:
+        tracker.start_recording(body.kind, body.x, body.y, body.delay_s)
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return tracker.summary()
+
+
+@app.post("/api/fingerprints/{floor}/record/cancel")
+async def fingerprints_cancel(floor: int):
+    tracker = _floor_tracker(floor)
+    tracker.cancel_recording()
+    return tracker.summary()
+
+
+@app.delete("/api/fingerprints/{floor}/spots/{spot_id}")
+async def fingerprints_delete_spot(floor: int, spot_id: str):
+    tracker = _floor_tracker(floor)
+    if not tracker.delete_spot(spot_id):
+        raise HTTPException(status_code=404, detail="No such spot")
+    return tracker.summary()
+
+
+@app.delete("/api/fingerprints/{floor}")
+async def fingerprints_clear(floor: int):
+    """Start the floor's calibration over (all spots and the empty recording)."""
+    tracker = _floor_tracker(floor)
+    tracker.clear()
+    return tracker.summary()
 
 
 @app.get("/api/calibration/status", response_model=list[CalibrationStatus])

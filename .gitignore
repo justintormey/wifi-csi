@@ -6,5 +6,7 @@ __pycache__/
 .env
 .DS_Store
 .local/
+# Hub runtime data: calibration walks hold real positions in the house
+data/
 .agent/
 .venv-flash/

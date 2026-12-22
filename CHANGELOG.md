@@ -2,6 +2,25 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.16.0] - 2026-12-22
+
+Live data no longer makes things up, and floors can be calibrated from a phone.
+
+### Added
+- Calibration walk page, `/calibrate.html` on the hub. Tap where you stand, press Record spot, stand still 10 s; record the empty floor once. Shows spots per room (aim for 3), which receivers are sending, and whether tracking is on.
+- `backend/tracker/live_fingerprint.py`: keeps each receiver's packets apart, turns 2-second windows into fingerprints (per-subcarrier mean amplitude over the receiver's level), finds the nearest recorded spots, and tells presence from the empty-floor recording. Calibrations are saved per floor in the hub's `data/calibration/` (gitignored: real positions).
+- `GET /api/fingerprints/<floor>`, `POST .../record` (spot or empty, with a delay), `POST .../record/cancel`, `DELETE .../spots/<id>`, `DELETE /api/fingerprints/<floor>`.
+- Tracking frames carry `status` (`uncalibrated`, `recording`, `receiver_missing`, `tracking`, or the source for simulated and empty data), `presence`, and `missing_receivers`.
+
+### Changed
+- Live packets no longer feed the made-up path. Before calibration, a live floor shows no people, no occupancy count, no breathing and no signal bars; it says "not calibrated" and links to the calibration page. Once calibrated it shows at most one person ("someone here" or "nobody here"), because three links cannot count people.
+- Breathing on live data runs per receiver at that receiver's measured packet rate, shows only after 20 s standing still, and only above 40% confidence. Heart rate stays hidden on live data.
+- The dashboard's Signal Quality panel shows calibration coverage per room on live data (spots out of 3).
+- Positions up to 30 m are valid (the house is 24.7 m long; the limit was 16 m).
+
+### Unchanged
+- Simulated data still runs the old demo path, and the old grid-calibration endpoints (`/api/calibration/...`) are left as they were.
+
 ## [0.15.0] - 2026-12-22
 
 Boards update their firmware over WiFi from the hub. One more USB flash installs this; after it, no more.
