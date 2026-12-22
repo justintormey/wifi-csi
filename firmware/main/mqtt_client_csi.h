@@ -2,7 +2,7 @@
  * WiFi CSI MQTT Client — Publishes CSI binary packets to the hub broker.
  *
  * Topic format: csi/{floor_id}/{rx_mac}
- * Payload: 478-byte binary packet (see csi_handler.c for layout).
+ * Payload: 230-byte (HT20) or 478-byte (HT40) binary packet (see csi_handler.c).
  *
  * Features:
  * - QoS 0 (fire-and-forget) for low-latency CSI streaming

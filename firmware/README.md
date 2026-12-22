@@ -3,7 +3,8 @@
 ESP-IDF v5.2.5 firmware for the WiFi CSI people tracking system. Each board runs in either **TX** (transmitter) or **RX** (receiver) mode.
 
 - **TX boards** broadcast ESP-NOW frames at 100 Hz at an 802.11n rate (MCS0, HT40 if the AP's channel is 40 MHz wide, else HT20). The frames go straight from the sender to the receivers, not through the AP.
-- **RX boards** stay connected to the AP for MQTT, learn the sender's MAC from its first frame, keep CSI only from that sender, and publish binary packets via MQTT.
+- **RX boards** stay connected to the AP for MQTT, learn the sender's MAC from its first frame, keep CSI only from that sender, and publish binary packets via MQTT: 52 data subcarriers (-26..-1, 1..26, in frequency order) for HT20 frames, 114 for HT40.
+- **All boards on a floor join one AP**: pinned by `CSI_WIFI_BSSID` (the floor's mesh node; keep real values in the gitignored `.local/flash.env`), or else the strongest AP on `CSI_WIFI_CHANNEL`.
 
 ## Boards in use (floor 1 desk kit)
 

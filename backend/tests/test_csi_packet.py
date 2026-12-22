@@ -46,7 +46,7 @@ class TestConstruction:
         assert len(pkt.iq_pairs) == NUM_SUBCARRIERS * 2
 
     def test_wrong_iq_count_raises(self):
-        with pytest.raises(ValueError, match="Expected 228"):
+        with pytest.raises(ValueError, match="Expected I/Q values"):
             CsiPacket(
                 timestamp_us=0,
                 tx_mac="00:00:00:00:00:00",
@@ -209,3 +209,32 @@ class TestEdgeCases:
         pkt = _make_packet(timestamp_us=2**63)
         restored = CsiPacket.from_bytes(pkt.to_bytes())
         assert restored.timestamp_us == 2**63
+
+
+class TestHt20Packets:
+    """HT20 frames: receivers send the 52 data subcarriers (-26..-1, 1..26)."""
+
+    def _packet(self, n: int) -> CsiPacket:
+        return CsiPacket(
+            timestamp_us=1, tx_mac="8c:4f:00:d0:69:a0", rx_mac="8c:bf:ea:8e:9a:88",
+            rssi=-40, floor_id=0, iq_pairs=[3, 4] * n,
+        )
+
+    def test_round_trip_52(self):
+        pkt = self._packet(52)
+        data = pkt.to_bytes()
+        assert len(data) == 22 + 52 * 4
+        back = CsiPacket.from_bytes(data)
+        assert back.num_subcarriers == 52
+        assert back.amplitude_array.shape == (52,)
+        assert np.allclose(back.amplitude_array, 5.0)
+
+    def test_114_still_accepted(self):
+        back = CsiPacket.from_bytes(self._packet(114).to_bytes())
+        assert back.num_subcarriers == 114
+
+    def test_other_sizes_rejected(self):
+        with pytest.raises(MalformedPacketError):
+            CsiPacket.from_bytes(b"\x00" * (22 + 64 * 4))
+        with pytest.raises(ValueError):
+            self._packet(64)

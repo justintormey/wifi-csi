@@ -12,6 +12,13 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 boards=("$@")
 [ "${#boards[@]}" -gt 0 ] || boards=(tx:f1-tx rx:f1-rx-a rx:f1-rx-b rx:f1-rx-c)
 
+# House-specific settings that must stay out of this public repo, such as
+# CSI_WIFI_SSID and CSI_WIFI_BSSID (a BSSID can locate the house):
+# ../.local/flash.env, which .gitignore covers.
+# shellcheck disable=SC1091
+[ ! -f ../.local/flash.env ] || . ../.local/flash.env
+[ -n "${CSI_WIFI_BSSID:-}" ] && export CSI_WIFI_BSSID && echo "Boards will join AP $CSI_WIFI_BSSID"
+
 list_ports() { ls /dev/cu.usbmodem* /dev/cu.usbserial* /dev/cu.wchusbserial* 2>/dev/null | sort || true; }
 
 [ -n "${CSI_WIFI_SSID:-}" ] || read -rp "WiFi name (2.4 GHz): " CSI_WIFI_SSID

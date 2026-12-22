@@ -2,6 +2,18 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.12.0] - 2026-12-21
+
+Runs at 20 MHz on purpose, and each floor's boards share one access point.
+
+### Changed (breaking)
+- Receivers send the 52 HT20 data subcarriers (-26..-1, 1..26, in frequency order) in a 230-byte packet instead of padding 64 raw values with 50 zeros to 114. The backend accepts 52 or 114 subcarriers, decided by payload length. Older backends reject the 230-byte packets.
+- Boards pin the floor's access point by BSSID (`CSI_WIFI_BSSID`) and follow it to any channel, since eero moves its nodes between channels on its own. Without a BSSID they still scan only `CSI_WIFI_CHANNEL`. Real BSSIDs go in the gitignored `.local/flash.env`, which `flash-desk.sh` reads, along with the WiFi name.
+
+### Decided
+- No 40 MHz on 2.4 GHz: the eeros fix 2.4 GHz at 20 MHz with nodes on channels 1, 6 and 11, and the router's own 40 MHz setting falls back to 20 MHz beside them. Forcing 40 MHz would overlap two eero channels for every 2.4 GHz device in the house.
+- Floor 1 placement plan: sender on the hallway ceiling at the dining room doorway, receivers in the parlor NW corner, on the family room east wall, and in the office SW corner. The garage is out. Runbook section 3 has the details.
+
 ## [0.11.0] - 2026-12-21
 
 First real boards. Floor 1 runs on boards already on hand: an ESP32-CAM sender and three Seeed XIAO ESP32-S3 receivers. All three receivers publish live CSI to the hub on jmini at about 95 packets a second each.

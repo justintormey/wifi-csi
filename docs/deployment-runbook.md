@@ -38,7 +38,7 @@ firmware/flash-desk.sh rx:f1-rx-c         # just one board again
 
 It asks for the 2.4 GHz WiFi name and password once, then for each board: plug it in (or have it be the only board on USB) and press Enter. Flashed boards can stay plugged in or go on any USB power; the sender must stay powered. Receivers also fetch the hub's address and the broker password over ssh.
 
-- **Channel:** boards scan only `CSI_CHANNEL` (default 1, the floor's channel) and join the strongest AP there. With a mesh router this keeps a floor's boards on one node: f1-rx-c first joined the channel 6 node and never heard the sender. If no AP uses that channel, the board never connects and keeps restarting.
+- **One AP per floor:** every board on a floor must join the same AP, or the sender's ESP-NOW frames go out on a channel the receivers are not on (f1-rx-c first joined another eero node and never heard the sender). Put `CSI_WIFI_BSSID=<the floor's eero 2.4 GHz BSSID>` and `CSI_WIFI_SSID=...` in `.local/flash.env` (gitignored: a BSSID can locate the house); boards then follow that node to whatever channel eero gives it. Floor 1 uses the office eero, which the router hears at -15 dBm. List the nodes from the router: `ssh router 'iwpriv ra0 set SiteSurvey=1; sleep 6; iwpriv ra0 get_site_survey'`. Without a BSSID, boards scan only `CSI_CHANNEL` and join the strongest AP there.
 - **If flashing fails:** hold BOOT while plugging in. On a XIAO it is the tiny "B" button.
 
 ### What to look for
@@ -49,7 +49,7 @@ It asks for the 2.4 GHz WiFi name and password once, then for each board: plug i
 | Sender | `TX started: ESP-NOW broadcast, 100 Hz, HT20 MCS0`, then `TX rate: 100.0 pps` every 10 seconds |
 | Receiver | `Sender found: <sender MAC>`, `Connected to MQTT broker`, then `CSI stats: accepted=...` growing by about 930 every 10 seconds |
 
-`HT40 rate refused ... using HT20` on the sender and `Expected 114 subcarriers ... got 64` on the receivers are expected while the router's 2.4 GHz channel is 20 MHz wide (see section 4).
+`HT40 rate refused ... using HT20` on the sender is expected: the eeros run 2.4 GHz at 20 MHz, so receivers send 52 subcarriers.
 
 Then check the hub:
 
@@ -74,14 +74,21 @@ They are in `backend/config/sensors.yaml`; after editing that file run `deploy/m
 
 ## 3. Mount the boards (~30 min)
 
-| Board | Location | Height | Antenna |
-|-------|----------|--------|---------|
-| f1-tx | Ceiling center | Ceiling (~2.5m) | Antenna edge down |
-| f1-rx-a | NW corner wall | ~1.5m | Antenna edge into room |
-| f1-rx-b | NE corner wall | ~1.5m | Antenna edge into room |
-| f1-rx-c | South wall center | ~1.5m | Antenna edge into room |
+Plan from 2026-12-21. The garage is left out: a car and a metal door ruin the signal. Each sender-to-receiver path crosses rooms people use and is about 9 m long. Coordinates for these spots are in the hub's local overlay (`.local/overlay/backend/config/sensors.yaml`): the real floor plans stay off this public repo.
 
-Keep boards 30cm from wall corners, 3m from the microwave, 50cm from LED fixtures and away from large metal surfaces. Measure the real positions and put them in `sensors.yaml`.
+| Board | Where | Height | Its path covers |
+|---|---|---|---|
+| f1-tx (ESP32-CAM) | Hallway ceiling at the dining room doorway | ceiling, hanging about 10 cm | center of the floor |
+| f1-rx-a (XIAO) | Parlor, NW corner | about 1.2 m | parlor, hallway |
+| f1-rx-b (XIAO) | Family room, middle of the east (garage) wall | about 1.0 m, seated chest height | dining room, family room seating |
+| f1-rx-c (XIAO) | Office, SW corner | about 1.2 m | office, utility, back hall |
+
+- XIAO: FPC antenna flat on the wall, long side vertical, at least 5 cm from metal and wiring.
+- ESP32-CAM: hang it vertically with the antenna end (away from the camera) clear of the base board and pointing into the room.
+- All antennas the same orientation (vertical). 30 cm out of corners, 3 m from the microwave, away from the fridge and TV.
+- Breathing reads best for a person near a path: put f1-rx-b so its path crosses the couch.
+
+Measure where they actually went and put those positions in the overlay's `sensors.yaml`, then redeploy the hub.
 
 ---
 
@@ -91,7 +98,7 @@ Found while moving the hub, not fixed yet:
 
 - **Calibration is not connected to live packets.** The REST endpoints exist, but nothing feeds received packets into a calibration session, and the tracker never loads the fingerprint database. Until that is written, a person is always drawn at the center of the floor with 10% confidence.
 - **One person is always shown** while packets arrive, even in an empty room.
-- **64 subcarriers, not 114.** The router runs its 2.4 GHz channel 1 at 20 MHz, so the sender's frames are HT20 and each receiver reports 64 subcarriers; the firmware zero-fills the other 50 of the 114 the backend expects. Either set the router's 2.4 GHz to 40 MHz or teach the backend 64-subcarrier packets.
+- **52 subcarriers, by decision.** The eeros run 2.4 GHz at 20 MHz with no setting to change it, and nodes sit on channels 1, 6 and 11. A 40 MHz channel would overlap two of them for every 2.4 GHz device in the house, so the system runs HT20: receivers send the 52 data subcarriers in frequency order and the backend accepts them. Packets with 114 (HT40) still parse.
 - **Breathing and heart rate assume one receiver at 100 packets a second.** With three receivers the packets share one buffer, so the rates come out wrong. Trust them with one receiver only.
 
 ---

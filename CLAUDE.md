@@ -55,7 +55,7 @@ wifi-csi/
 │   ├── main.py                # CLI entry point, FloorPipeline orchestration
 │   ├── collector/
 │   │   ├── mqtt_listener.py    # Subscribe, binary packet RX
-│   │   └── csi_packet.py       # Deserialize binary CSI (ts, macs, rssi, 114×I,Q)
+│   │   └── csi_packet.py       # Deserialize binary CSI (ts, macs, rssi, 52 or 114 ×I,Q)
 │   ├── processor/
 │   │   ├── phase_sanitizer.py  # SpotFi linear-fit artifact removal
 │   │   ├── amplitude_filter.py # Bandpass (tracking, breathing, heart)
@@ -133,14 +133,15 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 - ✅ Backend → FastAPI WebSocket pipeline
 - ✅ **Hub on jmini** (0.9.0): `deploy/mac/deploy-mac-hub.sh`, dashboard on port 8770
 - ✅ **Floor 1 boards flashed** (0.11.0): ESP32-CAM sender + 3 XIAO ESP32-S3 receivers, live packets at the hub (`firmware/flash-desk.sh`, `docs/deployment-runbook.md`)
-- ⏳ **Real tracking on live hardware**: positions not real yet (calibration not wired; 64 subcarriers on a 20 MHz router channel)
+- ⏳ **Real tracking on live hardware**: positions not real yet (calibration not wired)
+- 🔒 **Real floor plans stay off GitHub** (public repo): the hub gets them from the gitignored `.local/overlay/` via `deploy-mac-hub.sh` (0.13.0)
 - ⏳ **Setup guide for Saturday project** — needs writing
 
 ## Key Decisions & Non-Obvious Choices
 
-1. **STA mode + ESP-NOW sender** — All boards connect to house WiFi as stations, locked to the floor's channel. The sender broadcasts ESP-NOW at 100 Hz straight to the receivers (UDP would go through the AP); receivers keep CSI only from the sender and run promiscuous mode while connected.
+1. **STA mode + ESP-NOW sender** — All boards connect to house WiFi as stations, all on the floor's one eero node. The sender broadcasts ESP-NOW at 100 Hz straight to the receivers (UDP would go through the AP); receivers keep CSI only from the sender and run promiscuous mode while connected.
 
-2. **HT40 mode (114 subcarriers)** — Upgraded from HT20 (52 subcarriers) at no cost for better localization accuracy.
+2. **HT20, 52 subcarriers (0.12.0)** — The eeros fix 2.4 GHz at 20 MHz on channels 1/6/11, so receivers send the 52 HT20 data subcarriers; the backend also accepts 114 (HT40). Boards pin the floor's eero by BSSID (`CSI_WIFI_BSSID`, real values only in gitignored `.local/flash.env`).
 
 3. **Fingerprint KNN + particle filter** — Chosen for accuracy-to-engineering-effort ratio. Not AoA/ToF (requires phased arrays or specialized hardware).
 

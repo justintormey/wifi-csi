@@ -25,7 +25,7 @@ Technical reference for the WiFi CSI people tracking and vital signs monitoring 
     └────────────────────┘                          └───────────┬──────────┘
                                                                 │
                                                      WiFi CSI callback
-                                                     114 subcarriers (HT40)
+                                                     52 subcarriers (HT20)  
                                                      I/Q complex values
                                                                 │
                                                          MQTT publish
@@ -81,7 +81,7 @@ Each floor has 4 ESP32-S3 boards on a dedicated WiFi channel:
 | RX #2 | Extracts CSI from TX frames | NE corner wall | Same as TX |
 | RX #3 | Extracts CSI from TX frames | South wall center | Same as TX |
 
-All boards connect to house WiFi as **stations (STA mode)**, which puts them on the AP's channel and gives receivers their MQTT backhaul. Receivers also turn on promiscuous mode while connected (as Espressif's esp-csi receiver does), so CSI is reported for the sender's broadcasts; this works on the real boards (2026-12-21). The sender's ESP-NOW frames follow the AP's channel and width: on a 20 MHz AP channel they are HT20.
+All boards connect to house WiFi as **stations (STA mode)**, which puts them on the AP's channel and gives receivers their MQTT backhaul. All boards on a floor join the same AP (pinned by BSSID to the floor's eero node), because ESP-NOW only reaches boards on the same channel. Receivers also turn on promiscuous mode while connected (as Espressif's esp-csi receiver does), so CSI is reported for the sender's broadcasts; this works on the real boards (2026-12-21). The sender's ESP-NOW frames follow the AP's channel and width. The eeros run 2.4 GHz at 20 MHz, so frames are HT20 and receivers send 52 subcarriers; 114 (HT40) would need a 40 MHz channel that overlaps two eero channels, which is not worth it.
 
 Floors use non-overlapping 2.4GHz channels (1, 6, 11) to prevent inter-floor interference. Cross-floor attenuation (~10-15 dB/floor) enables floor discrimination.
 
@@ -100,14 +100,14 @@ Floors use non-overlapping 2.4GHz channels (1, 6, 11) to prevent inter-floor int
 
 The TX board broadcasts ESP-NOW frames at 100Hz at an 802.11n rate, straight to the receivers (a UDP packet between two stations goes through the AP, so receivers would measure the AP instead). Each RX board learns the sender's MAC from its first frame and registers an `esp_wifi_set_csi_rx_cb()` callback that keeps only that sender's frames, providing:
 
-- **114 subcarriers** (HT40 mode) of complex I/Q values
+- **52 subcarriers** (HT20, the eeros' 20 MHz channels; 114 with HT40) of complex I/Q values
 - RSSI, timestamp, TX/RX MAC addresses
 - Channel and noise floor
 
 The callback serializes I/Q data into a compact binary packet and publishes via MQTT.
 
 **MQTT topic:** `csi/{floor_id}/{rx_mac}`
-**Payload:** `timestamp | tx_mac | rx_mac | rssi | 114×(I, Q)` (binary)
+**Payload:** `timestamp | tx_mac | rx_mac | rssi | floor | N×(I, Q)` (binary, N = 52 or 114)
 
 ### 2. Collection (Backend)
 
@@ -122,7 +122,7 @@ The callback serializes I/Q data into a compact binary packet and publishes via 
 The processor pipeline runs on every incoming CSI frame:
 
 ```
-Raw I/Q (114 subcarriers)
+Raw I/Q (52 or 114 subcarriers)
     │
     ▼
 Phase Sanitization (SpotFi)
@@ -167,7 +167,7 @@ Both produce outputs merged into a single WebSocket payload.
 
 **Purpose:** Remove Sampling Time Offset (STO) and Sampling Frequency Offset (SFO) artifacts from raw CSI phase.
 
-**Method:** Fit a linear model across all 114 subcarriers and subtract:
+**Method:** Fit a linear model across all subcarriers (52 or 114) and subtract:
 
 ```
 φ_raw[k] = φ_true[k] + a·k + b     (per-packet linear offset)
@@ -253,7 +253,7 @@ if |x[i] - median| > 3.0 × MAD → replace x[i] with median
 
 ### Subcarrier Selection
 
-**Purpose:** Reduce dimensionality from 114 subcarriers to the most informative subset. Different tasks need different subcarriers.
+**Purpose:** Reduce dimensionality from 52 (or 114) subcarriers to the most informative subset. Different tasks need different subcarriers.
 
 #### For Localization (Tracking)
 

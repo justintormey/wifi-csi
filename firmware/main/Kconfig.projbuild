@@ -36,6 +36,17 @@ menu "WiFi CSI Configuration"
             Boards scan only this channel, so the router (or one mesh node)
             must have its 2.4 GHz radio on it.
 
+    config CSI_WIFI_BSSID
+        string "Access point BSSID to join (empty = use the channel)"
+        default ""
+        help
+            MAC of the one access point (a mesh node's 2.4 GHz radio) every
+            board on this floor joins, as aa:bb:cc:dd:ee:ff. The boards then
+            follow that node to whatever channel the mesh gives it, and they
+            always share it, which ESP-NOW needs. Empty: scan only
+            CSI_WIFI_CHANNEL and join the strongest AP there.
+            Never commit a real BSSID: they can locate the house.
+
     config CSI_FLOOR_ID
         int "Floor ID (0-based)"
         default 0

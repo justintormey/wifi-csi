@@ -5,7 +5,7 @@ CsiPacket objects.  Runs paho-mqtt's network loop on a background thread
 and pushes parsed packets into an asyncio queue for the pipeline to consume.
 
 Topic format: ``csi/{floor_id}/{rx_mac}``
-Payload: 478-byte binary (see :mod:`backend.collector.csi_packet`).
+Payload: 230-byte (HT20) or 478-byte (HT40) binary (see :mod:`backend.collector.csi_packet`).
 
 Features:
 - Topic-based routing with floor/mac extraction and packet validation

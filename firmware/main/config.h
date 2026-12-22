@@ -24,6 +24,7 @@
 #define WIFI_SSID          CONFIG_CSI_WIFI_SSID
 #define WIFI_PASSWORD      CONFIG_CSI_WIFI_PASSWORD
 #define WIFI_CHANNEL       CONFIG_CSI_WIFI_CHANNEL
+#define WIFI_BSSID         CONFIG_CSI_WIFI_BSSID   /* "" = pick by channel */
 
 /* ── Floor ──────────────────────────────────────────────────────────── */
 
@@ -68,9 +69,12 @@
 
 /** HT40 mode provides 114 subcarriers of I/Q data per frame. */
 #define CSI_NUM_SUBCARRIERS  114
+/** HT20 frames: the 52 data subcarriers -26..-1, 1..26 are sent. */
+#define CSI_HT20_SUBCARRIERS 52
 
 /**
- * Binary packet size sent over MQTT.
+ * Largest binary packet sent over MQTT (HT40). HT20 packets are
+ * 22 + 52 * 4 = 230 bytes.
  * Header: uint64 timestamp (8) + 6B tx_mac + 6B rx_mac + int8 rssi (1) + uint8 floor_id (1) = 22
  * I/Q:    114 subcarriers × 2 (I,Q) × 2 bytes (int16) = 456
  * Total:  478 bytes

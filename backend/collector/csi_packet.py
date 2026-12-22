@@ -1,6 +1,7 @@
 """CSI packet dataclass for WiFi CSI signal processing.
 
-Handles deserialization from binary MQTT payloads (ESP32-S3 HT40 format),
+Handles deserialization from binary MQTT payloads (ESP32 receivers: 52
+subcarriers from HT20 frames or 114 from HT40 frames),
 I/Q to amplitude/phase conversion, and JSON serialization for testing.
 """
 
@@ -14,15 +15,22 @@ from typing import ClassVar
 
 import numpy as np
 
-NUM_SUBCARRIERS: int = 114  # HT40 mode
+NUM_SUBCARRIERS: int = 114  # HT40 mode; the simulator and tests use this
+HT20_SUBCARRIERS: int = 52  # HT20 data subcarriers -26..-1, 1..26, in order
+SUPPORTED_SUBCARRIERS: tuple[int, ...] = (HT20_SUBCARRIERS, NUM_SUBCARRIERS)
 
-# Binary format: uint64 timestamp | 6B tx_mac | 6B rx_mac | int8 rssi | uint8 floor_id | 114x(int16 I, int16 Q)
-# Total: 8 + 6 + 6 + 1 + 1 + 114*4 = 478 bytes
+# Binary format: uint64 timestamp | 6B tx_mac | 6B rx_mac | int8 rssi | uint8 floor_id | N x (int16 I, int16 Q)
+# N is 52 (HT20, 230 bytes) or 114 (HT40, 478 bytes); the payload length says which.
 _HEADER_FMT = "<Q6s6sbB"
 _HEADER_SIZE = struct.calcsize(_HEADER_FMT)  # 22 bytes
-_IQ_FMT = f"<{NUM_SUBCARRIERS * 2}h"
-_IQ_SIZE = struct.calcsize(_IQ_FMT)  # 456 bytes
-PACKET_SIZE = _HEADER_SIZE + _IQ_SIZE  # 478 bytes
+
+
+def packet_size(num_subcarriers: int) -> int:
+    """Payload size in bytes for a packet with this many subcarriers."""
+    return _HEADER_SIZE + num_subcarriers * 4
+
+
+PACKET_SIZE = packet_size(NUM_SUBCARRIERS)  # 478 bytes, HT40
 
 
 def _mac_bytes_to_str(mac: bytes) -> str:
@@ -39,7 +47,7 @@ class MalformedPacketError(Exception):
 
 @dataclass(frozen=True)
 class CsiPacket:
-    """A single CSI measurement from an ESP32-S3 receiver (HT40, 114 subcarriers).
+    """A single CSI measurement from an ESP32 receiver (52 or 114 subcarriers).
 
     Attributes:
         timestamp_us: Microsecond timestamp from the ESP32 clock.
@@ -47,7 +55,7 @@ class CsiPacket:
         rx_mac: Receiver MAC address.
         rssi: Received signal strength indicator (dBm), typically negative.
         floor_id: Floor identifier (0-based).
-        iq_pairs: Flat list of 228 int16 values: [I0, Q0, I1, Q1, ...].
+        iq_pairs: Flat list of 2N int16 values: [I0, Q0, I1, Q1, ...].
     """
 
     timestamp_us: int
@@ -57,14 +65,19 @@ class CsiPacket:
     floor_id: int
     iq_pairs: list[int] = field(repr=False)
 
-    _NUM_SUBCARRIERS: ClassVar[int] = NUM_SUBCARRIERS
+    _SUPPORTED: ClassVar[tuple[int, ...]] = SUPPORTED_SUBCARRIERS
 
     def __post_init__(self) -> None:
-        if len(self.iq_pairs) != self._NUM_SUBCARRIERS * 2:
+        n, odd = divmod(len(self.iq_pairs), 2)
+        if odd or n not in self._SUPPORTED:
             raise ValueError(
-                f"Expected {self._NUM_SUBCARRIERS * 2} I/Q values, "
-                f"got {len(self.iq_pairs)}"
+                f"Expected I/Q values for {self._SUPPORTED} subcarriers, "
+                f"got {len(self.iq_pairs)} values"
             )
+
+    @property
+    def num_subcarriers(self) -> int:
+        return len(self.iq_pairs) // 2
 
     # ── Binary deserialization ──────────────────────────────────────────
 
@@ -76,13 +89,14 @@ class CsiPacket:
             MalformedPacketError: If the payload size is wrong or struct
                 unpacking fails.
         """
-        if len(data) != PACKET_SIZE:
+        sizes = {packet_size(n): n for n in SUPPORTED_SUBCARRIERS}
+        if len(data) not in sizes:
             raise MalformedPacketError(
-                f"Expected {PACKET_SIZE} bytes, got {len(data)}"
+                f"Expected one of {sorted(sizes)} bytes, got {len(data)}"
             )
         try:
             header = struct.unpack_from(_HEADER_FMT, data, 0)
-            iq_raw = struct.unpack_from(_IQ_FMT, data, _HEADER_SIZE)
+            iq_raw = struct.unpack_from(f"<{sizes[len(data)] * 2}h", data, _HEADER_SIZE)
         except struct.error as exc:
             raise MalformedPacketError(f"Struct unpack failed: {exc}") from exc
 
@@ -106,7 +120,7 @@ class CsiPacket:
             self.rssi,
             self.floor_id,
         )
-        iq = struct.pack(_IQ_FMT, *self.iq_pairs)
+        iq = struct.pack(f"<{len(self.iq_pairs)}h", *self.iq_pairs)
         return header + iq
 
     # ── JSON serialization ──────────────────────────────────────────────
@@ -143,18 +157,18 @@ class CsiPacket:
 
     @property
     def amplitude_array(self) -> np.ndarray:
-        """Amplitude per subcarrier: sqrt(I² + Q²). Shape: (114,)."""
+        """Amplitude per subcarrier: sqrt(I² + Q²). Shape: (N,)."""
         iq = np.array(self.iq_pairs, dtype=np.float64).reshape(-1, 2)
         return np.sqrt(iq[:, 0] ** 2 + iq[:, 1] ** 2)
 
     @property
     def phase_array(self) -> np.ndarray:
-        """Phase per subcarrier: atan2(Q, I) in radians. Shape: (114,)."""
+        """Phase per subcarrier: atan2(Q, I) in radians. Shape: (N,)."""
         iq = np.array(self.iq_pairs, dtype=np.float64).reshape(-1, 2)
         return np.arctan2(iq[:, 1], iq[:, 0])
 
     @property
     def complex_array(self) -> np.ndarray:
-        """Complex I/Q per subcarrier: I + jQ. Shape: (114,)."""
+        """Complex I/Q per subcarrier: I + jQ. Shape: (N,)."""
         iq = np.array(self.iq_pairs, dtype=np.float64).reshape(-1, 2)
         return iq[:, 0] + 1j * iq[:, 1]

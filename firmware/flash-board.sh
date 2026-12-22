@@ -17,7 +17,9 @@
 # password from the hub. Secrets live in private temp folders, here and on
 # the build host, deleted on exit (they are also inside the flashed board).
 #
-# Optional: CSI_TARGET (default esp32 for tx, esp32s3 for rx), CSI_FLOOR
+# Optional: CSI_WIFI_BSSID (the mesh node every board on the floor joins;
+# without it boards pick the strongest AP on CSI_CHANNEL), CSI_TARGET
+# (default esp32 for tx, esp32s3 for rx), CSI_FLOOR
 # (1 to 3, default 1), CSI_CHANNEL (default 1), HUB_SSH (default jmini),
 # MONITOR_SECONDS (default 30, 0 skips the log), BUILD_ONLY=1.
 set -euo pipefail
@@ -73,6 +75,7 @@ umask 077
     echo "CONFIG_CSI_WIFI_SSID=\"$(esc "$ssid")\""
     echo "CONFIG_CSI_WIFI_PASSWORD=\"$(esc "$wifi_password")\""
     echo "CONFIG_CSI_WIFI_CHANNEL=${CSI_CHANNEL:-1}"
+    echo "CONFIG_CSI_WIFI_BSSID=\"$(esc "${CSI_WIFI_BSSID:-}")\""
     echo "CONFIG_CSI_FLOOR_ID=$(( ${CSI_FLOOR:-1} - 1 ))"
     if [ "$role" = rx ]; then  # only receivers talk to the broker
         ip=$(ssh "$hub" 'ipconfig getifaddr "$(route -n get default | awk "/interface:/{print \$2}")"')

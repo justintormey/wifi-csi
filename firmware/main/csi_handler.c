@@ -2,7 +2,7 @@
  * WiFi CSI Handler — CSI callback and binary packet serialization.
  *
  * When a frame is received, the ESP32 CSI callback fires with I/Q data
- * for 114 subcarriers (HT40). This module serializes the data into the
+ * (52 usable subcarriers for HT20, 114 for HT40). This module serializes the data into the
  * binary packet format expected by the Python backend:
  *
  *   Offset  Size  Field
@@ -11,9 +11,9 @@
  *   14      6     uint8_t  rx_mac[6]
  *   20      1     int8_t   rssi
  *   21      1     uint8_t  floor_id
- *   22      456   int16_t  iq_pairs[228]  (114 × I,Q)
+ *   22      4N    int16_t  iq_pairs[2N]  (N × I,Q; N = 52 HT20 or 114 HT40)
  *   ─────────────────────────────────────────
- *   Total:  478 bytes (little-endian)
+ *   Total:  230 (HT20) or 478 (HT40) bytes, little-endian
  *
  * The callback writes packets into a ring buffer. A separate FreeRTOS
  * task drains the buffer and publishes via MQTT, so the callback
@@ -102,6 +102,7 @@ static void espnow_rx_callback(const esp_now_recv_info_t *info,
  * issues a full fence after reading data and before advancing tail.
  */
 static uint8_t s_ring[CSI_RING_BUF_SIZE][CSI_PACKET_SIZE];
+static size_t  s_ring_len[CSI_RING_BUF_SIZE];  /* bytes used in each slot */
 static volatile uint32_t s_ring_head = 0;  /* next write slot  */
 static volatile uint32_t s_ring_tail = 0;  /* next read slot   */
 
@@ -122,18 +123,35 @@ static inline bool ring_empty(void) {
     return s_ring_head == s_ring_tail;
 }
 
-/* ── Subcarrier verification ──────────────────────────────────────── */
+/* ── Subcarrier layout ─────────────────────────────────────────────── */
 
-/** Track whether we've already logged the subcarrier warning. */
-static bool s_subcarrier_warned = false;
+/** Track whether we've already logged an unexpected CSI length. */
+static bool s_len_warned = false;
+
+/* An HT20 frame gives 64 subcarriers (128 int8 values) in the order
+ * 0..31, -32..-1 (ESP-IDF Wi-Fi guide, CSI section). Only -26..-1 and
+ * 1..26 carry signal; DC and the guard bands are always zero. Receivers
+ * send those 52 in frequency order, -26 first, so the backend's phase fit
+ * runs across a straight frequency axis. An HT40 frame (228 or more values)
+ * keeps the original 114-subcarrier layout. */
+#define CSI_HT20_RAW_LEN  128
+
+/** Source index (complex) in the raw HT20 buffer for output subcarrier k. */
+static inline int ht20_source_index(int k) {
+    /* k = 0..25 -> subcarriers -26..-1 (raw 38..63);
+     * k = 26..51 -> subcarriers 1..26 (raw 1..26). */
+    return (k < 26) ? (38 + k) : (k - 25);
+}
 
 /* ── Packet serialization ──────────────────────────────────────────── */
 
 /**
- * Serialize CSI data into a 478-byte binary packet.
+ * Serialize CSI data into a binary packet of 22 + 4N bytes (N = 52 or 114).
  * Layout matches backend/collector/csi_packet.py exactly.
+ *
+ * @return packet length in bytes, or 0 if this CSI length is not supported.
  */
-static void serialize_csi_packet(
+static size_t serialize_csi_packet(
     uint8_t *buf,
     uint64_t timestamp_us,
     const uint8_t *tx_mac,
@@ -143,25 +161,32 @@ static void serialize_csi_packet(
     const int8_t *iq_data,
     int iq_len
 ) {
-    /* All fields are little-endian (ESP32-S3 is LE natively). */
+    int n;
+    if (iq_len == CSI_HT20_RAW_LEN) {
+        n = CSI_HT20_SUBCARRIERS;
+    } else if (iq_len >= CSI_NUM_SUBCARRIERS * 2) {
+        n = CSI_NUM_SUBCARRIERS;
+    } else {
+        return 0;
+    }
+
+    /* All fields are little-endian (ESP32 and ESP32-S3 are LE natively). */
     memcpy(buf, &timestamp_us, 8);
     memcpy(buf + 8, tx_mac, 6);
     memcpy(buf + 14, rx_mac, 6);
     buf[20] = (uint8_t)rssi;
     buf[21] = floor_id;
 
-    /* Convert raw int8 I/Q pairs to int16 for compatibility with backend.
-     * ESP32 CSI callback provides int8_t pairs; backend expects int16_t. */
-    int pairs = (iq_len < CSI_NUM_SUBCARRIERS * 2) ? iq_len : CSI_NUM_SUBCARRIERS * 2;
-    for (int i = 0; i < pairs; i++) {
-        int16_t val = (int16_t)iq_data[i];
-        memcpy(buf + CSI_HEADER_SIZE + i * 2, &val, 2);
+    /* int8 I/Q from the driver, int16 on the wire. */
+    int16_t *out = (int16_t *)(buf + CSI_HEADER_SIZE);
+    for (int k = 0; k < n; k++) {
+        int src = (n == CSI_HT20_SUBCARRIERS) ? ht20_source_index(k) : k;
+        int16_t i_val = iq_data[2 * src];
+        int16_t q_val = iq_data[2 * src + 1];
+        memcpy(&out[2 * k], &i_val, 2);
+        memcpy(&out[2 * k + 1], &q_val, 2);
     }
-    /* Zero-fill any remaining slots if fewer subcarriers than expected. */
-    for (int i = pairs; i < CSI_NUM_SUBCARRIERS * 2; i++) {
-        int16_t zero = 0;
-        memcpy(buf + CSI_HEADER_SIZE + i * 2, &zero, 2);
-    }
+    return CSI_HEADER_SIZE + (size_t)n * 4;
 }
 
 /* ── CSI receive callback ──────────────────────────────────────────── */
@@ -181,15 +206,6 @@ static void csi_rx_callback(void *ctx, wifi_csi_info_t *info) {
     }
     s_last_accept_us = now_us;
 
-    /* ── Subcarrier count verification ── */
-    int num_subcarriers = info->len / 2;  /* len is total int8 I/Q bytes */
-    if (num_subcarriers < CSI_NUM_SUBCARRIERS && !s_subcarrier_warned) {
-        ESP_LOGW(TAG, "Expected %d subcarriers (HT40) but got %d "
-                 "(len=%d). Check WiFi bandwidth config.",
-                 CSI_NUM_SUBCARRIERS, num_subcarriers, info->len);
-        s_subcarrier_warned = true;
-    }
-
     /* ── Ring buffer write ── */
     if (ring_full()) {
         s_packets_dropped++;
@@ -198,7 +214,7 @@ static void csi_rx_callback(void *ctx, wifi_csi_info_t *info) {
 
     uint8_t *slot = s_ring[s_ring_head];
 
-    serialize_csi_packet(
+    size_t len = serialize_csi_packet(
         slot,
         (uint64_t)now_us,
         info->mac,
@@ -208,6 +224,15 @@ static void csi_rx_callback(void *ctx, wifi_csi_info_t *info) {
         info->buf,
         info->len
     );
+    if (len == 0) {
+        if (!s_len_warned) {
+            ESP_LOGW(TAG, "Dropping CSI with unexpected length %d "
+                     "(expected 128 for HT20 or >= 228 for HT40)", info->len);
+            s_len_warned = true;
+        }
+        return;
+    }
+    s_ring_len[s_ring_head] = len;
 
     /* Full memory barrier: ensure all data writes to slot are visible
      * to the consumer core before we advance the head index. */
@@ -239,7 +264,7 @@ static void csi_publish_task(void *arg) {
         __sync_synchronize();
 
         const uint8_t *slot = s_ring[s_ring_tail];
-        mqtt_client_publish_csi(slot, CSI_PACKET_SIZE);
+        mqtt_client_publish_csi(slot, s_ring_len[s_ring_tail]);
         s_packets_published++;
 
         /* Full memory barrier before advancing tail, so the producer
@@ -300,8 +325,9 @@ esp_err_t csi_handler_init(void) {
         return ESP_FAIL;
     }
 
-    ESP_LOGI(TAG, "CSI handler initialized (HT40, %d subcarriers, floor %d, "
-             "rate limit %d Hz, ring buf %d slots)",
-             CSI_NUM_SUBCARRIERS, FLOOR_ID, CSI_MAX_RATE_HZ, CSI_RING_BUF_SIZE);
+    ESP_LOGI(TAG, "CSI handler initialized (%d subcarriers for HT20, %d for HT40, "
+             "floor %d, rate limit %d Hz, ring buf %d slots)",
+             CSI_HT20_SUBCARRIERS, CSI_NUM_SUBCARRIERS, FLOOR_ID,
+             CSI_MAX_RATE_HZ, CSI_RING_BUF_SIZE);
     return ESP_OK;
 }

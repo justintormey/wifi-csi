@@ -27,6 +27,7 @@
 #include "nvs_flash.h"
 
 #include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 
 static const char *TAG = "csi_main";
@@ -87,24 +88,39 @@ static void wifi_init_sta(void) {
     strncpy((char *)wifi_config.sta.ssid, WIFI_SSID, sizeof(wifi_config.sta.ssid));
     strncpy((char *)wifi_config.sta.password, WIFI_PASSWORD, sizeof(wifi_config.sta.password));
 
-    /* Only ever use this floor's channel. With a mesh router every node has
-     * the same SSID on its own channel, and a board that joins another node
-     * never hears its floor's sender (seen 2026-12-21: f1-rx-c joined the
-     * channel 6 node while the sender was on channel 1). Limiting the scan to
-     * one channel and taking the strongest AP there keeps all boards of a
-     * floor together. If no AP is on this channel, the board never connects
-     * and the WiFi watchdog keeps restarting it. */
-    wifi_country_t country = {
-        .cc     = "US",
-        .schan  = WIFI_CHANNEL,
-        .nchan  = 1,
-        .policy = WIFI_COUNTRY_POLICY_MANUAL,
-    };
+    /* All boards on a floor must share one AP, or the sender's ESP-NOW
+     * frames go out on a channel the receivers are not on. A mesh router has
+     * the same SSID on several nodes and channels (seen 2026-12-21: f1-rx-c
+     * joined the channel 6 node while the sender was on channel 1), and eero
+     * moves nodes between channels on its own.
+     *
+     * Best: pin the floor's node by BSSID; the boards follow it to any
+     * channel. Otherwise: scan only this floor's channel and take the
+     * strongest AP there. Either way, if the AP is missing the board never
+     * connects and the WiFi watchdog keeps restarting it. */
+    uint8_t bssid[6];
+    bool pin_bssid = sscanf(WIFI_BSSID, "%hhx:%hhx:%hhx:%hhx:%hhx:%hhx",
+                            &bssid[0], &bssid[1], &bssid[2],
+                            &bssid[3], &bssid[4], &bssid[5]) == 6;
     wifi_config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
     wifi_config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_country(&country));
+    if (pin_bssid) {
+        memcpy(wifi_config.sta.bssid, bssid, 6);
+        wifi_config.sta.bssid_set = true;
+        wifi_config.sta.channel = 0;  /* any channel */
+        ESP_LOGI(TAG, "Joining only AP %s", WIFI_BSSID);
+    } else {
+        wifi_country_t country = {
+            .cc     = "US",
+            .schan  = WIFI_CHANNEL,
+            .nchan  = 1,
+            .policy = WIFI_COUNTRY_POLICY_MANUAL,
+        };
+        ESP_ERROR_CHECK(esp_wifi_set_country(&country));
+        ESP_LOGI(TAG, "Joining the strongest AP on channel %d", WIFI_CHANNEL);
+    }
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
 
     /* Enable HT40 for 114 subcarriers. */
