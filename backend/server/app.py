@@ -9,6 +9,7 @@ Run with:
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 import yaml
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -72,6 +73,8 @@ def _load_house_config() -> dict[str, Any]:
 
 
 DEFAULT_DB_DIR = REPO_DIR / "data" / "fingerprints"
+# Over-the-air firmware images and manifest.json (firmware/ota-publish.sh)
+FIRMWARE_DIR = REPO_DIR / "data" / "firmware"
 
 
 class AppState:
@@ -91,6 +94,8 @@ class AppState:
         # Fingerprint database (shared with pipeline)
         self.fingerprint_db: Optional[FingerprintDB] = None
         self.db_dir: Path = DEFAULT_DB_DIR
+        # Boards that asked for firmware: mac -> what they last reported
+        self.firmware_checkins: dict[str, dict[str, Any]] = {}
 
 
 _state = AppState()
@@ -195,6 +200,43 @@ async def system_status():
 async def list_sensors():
     """List all sensors with status."""
     return _build_sensor_list()
+
+
+@app.get("/firmware/manifest.json", include_in_schema=False)
+async def firmware_manifest(
+    request: Request,
+    board: str = "",
+    mac: str = "",
+    key: str = "",
+    version: str = "",
+):
+    """What each board should run. Boards report who they are and what they run."""
+    if mac:
+        _state.firmware_checkins[mac.lower()[:17]] = {
+            "board": board[:32],
+            "key": key[:24],
+            "version": version[:32],
+            "ip": request.client.host if request.client else None,
+            "at": time.time(),
+        }
+    path = FIRMWARE_DIR / "manifest.json"
+    if not path.exists():
+        return JSONResponse({})
+    return JSONResponse(json.loads(path.read_text()))
+
+
+@app.get("/api/firmware")
+async def firmware_status():
+    """Published images and what each board said it runs at its last check."""
+    path = FIRMWARE_DIR / "manifest.json"
+    now = time.time()
+    return {
+        "published": json.loads(path.read_text()) if path.exists() else {},
+        "boards": {
+            mac: {**info, "seconds_ago": round(now - info["at"])}
+            for mac, info in sorted(_state.firmware_checkins.items())
+        },
+    }
 
 
 @app.put("/api/floorplan/{floor}")
@@ -716,4 +758,6 @@ async def _revalidate_dashboard_files(request, call_next):
     return response
 
 
+FIRMWARE_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/firmware", StaticFiles(directory=FIRMWARE_DIR), name="firmware")
 app.mount("/", StaticFiles(directory=DASHBOARD_DIR), name="dashboard")

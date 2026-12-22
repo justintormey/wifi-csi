@@ -2,6 +2,25 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.15.0] - 2026-12-22
+
+Boards update their firmware over WiFi from the hub. One more USB flash installs this; after it, no more.
+
+### Added
+- Firmware: over-the-air updates (`main/ota_update.c`). Boards check `http://<hub>:8770/firmware/manifest.json` 20 s after boot and every 3 minutes, install a different version into the second app slot and reboot. The bootloader rolls back an image that crashes or never joins WiFi, and that version is not tried again.
+- Firmware: two-slot partition table (`partitions.csv`) and bootloader rollback.
+- Firmware: WiFi, floor, broker and board settings live in NVS (`main/board_config.c`). USB flashes save them; OTA images carry none, so one image per role fits every board and no secrets go to the build host.
+- `firmware/ota-publish.sh` builds the `rx-esp32s3` and `tx-esp32` images on jmini and publishes them; `CSI_FW_VERSION` sets a test version.
+- Hub: `/firmware/` serves the images, `/firmware/manifest.json` records each board's check-in, `GET /api/firmware` lists published versions and what each board runs.
+- Receivers' MQTT status messages include `fw`, the running version.
+
+### Fixed
+- Receivers sent 478-byte packets with 114 mixed-up subcarriers (20 of them zero) on 20 MHz channels. With L-LTF and HT-LTF both on, an HT20 frame's CSI is 256 values (L-LTF, then HT-LTF), not 128; the 52 subcarriers now come from the HT-LTF half. Checked on f1-rx-a: 230-byte packets, all 52 carrying signal.
+- The WiFi watchdog started only after the first connection, so a board that never connected (wrong password, missing AP) hung instead of restarting. It now runs from boot. Found by the OTA rollback test.
+
+### Changed
+- `flash-board.sh` sets the update URL for every board, sender included.
+
 ## [0.14.0] - 2026-12-22
 
 The editor page edits the floor the dashboard shows and saves it to the hub.

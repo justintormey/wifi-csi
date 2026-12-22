@@ -9,7 +9,9 @@
  */
 
 #include "config.h"
+#include "board_config.h"
 #include "csi_handler.h"
+#include "ota_update.h"
 #include "mqtt_client_csi.h"
 #include "status_led.h"
 
@@ -36,7 +38,9 @@ static const char *TAG = "csi_main";
 static EventGroupHandle_t s_wifi_event_group;
 #define WIFI_CONNECTED_BIT BIT0
 
-/* Timestamp (microseconds) when WiFi last disconnected. 0 = connected. */
+/* Timestamp (microseconds) when WiFi last disconnected. 0 = connected.
+ * Starts at boot time, so a board that never connects also restarts (and a
+ * new firmware image on trial that never connects gets rolled back). */
 static int64_t s_disconnect_time_us = 0;
 
 /* ── WiFi event handler ────────────────────────────────────────────── */
@@ -56,6 +60,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
         ip_event_got_ip_t *event = (ip_event_got_ip_t *)data;
         ESP_LOGI(TAG, "Got IP: " IPSTR, IP2STR(&event->ip_info.ip));
         s_disconnect_time_us = 0;
+        ota_update_mark_valid();
         status_led_set(LED_STATE_CONNECTED);
         xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
     }
@@ -275,11 +280,6 @@ static void wifi_watchdog_task(void *arg) {
 
 void app_main(void) {
     ESP_LOGI(TAG, "WiFi CSI Firmware %s", esp_app_get_description()->version);
-    ESP_LOGI(TAG, "Board: %s | Role: %s | Floor: %d | Channel: %d",
-             BOARD_ID,
-             BOARD_ROLE_TX ? "TX" : "RX",
-             FLOOR_ID,
-             WIFI_CHANNEL);
 
     /* Initialize status LED (starts in CONNECTING pattern). */
     status_led_init();
@@ -292,6 +292,23 @@ void app_main(void) {
     }
     ESP_ERROR_CHECK(ret);
 
+    /* WiFi, floor, broker and board id: compiled in or saved in NVS. */
+    if (board_config_load() != ESP_OK) {
+        status_led_set(LED_STATE_ERROR);
+        vTaskDelay(pdMS_TO_TICKS(10000));
+        esp_restart();  /* an OTA image with no saved settings rolls back */
+    }
+    ESP_LOGI(TAG, "Board: %s | Role: %s | Floor: %d | Channel: %d",
+             BOARD_ID,
+             BOARD_ROLE_TX ? "TX" : "RX",
+             FLOOR_ID,
+             WIFI_CHANNEL);
+
+    /* Start the WiFi watchdog before connecting: if the first connection
+     * never comes, the board restarts. */
+    s_disconnect_time_us = esp_timer_get_time() + 1;
+    xTaskCreatePinnedToCore(wifi_watchdog_task, "wifi_wd", 2048, NULL, 3, NULL, 0);
+
     /* Connect to house WiFi. */
     wifi_init_sta();
 
@@ -301,8 +318,8 @@ void app_main(void) {
     ESP_LOGI(TAG, "MAC address: %02x:%02x:%02x:%02x:%02x:%02x",
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
-    /* Start WiFi watchdog. */
-    xTaskCreatePinnedToCore(wifi_watchdog_task, "wifi_wd", 2048, NULL, 3, NULL, 0);
+    /* Check the hub for new firmware from now on. */
+    ota_update_start();
 
 #if BOARD_ROLE_TX
     /* TX mode: start esp_timer-driven ESP-NOW sender. */

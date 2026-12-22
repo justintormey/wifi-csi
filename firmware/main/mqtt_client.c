@@ -13,6 +13,7 @@
 #include "mqtt_client_csi.h"
 #include "config.h"
 
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -122,7 +123,8 @@ static void status_task(void *arg) {
             "\"packets_dropped\":%lu,"
             "\"packets_buffered\":%d,"
             "\"uptime_s\":%lld,"
-            "\"free_heap\":%lu"
+            "\"free_heap\":%lu,"
+            "\"fw\":\"%s\""
             "}",
             BOARD_ID,
             FLOOR_ID,
@@ -131,7 +133,8 @@ static void status_task(void *arg) {
             (unsigned long)s_packets_dropped,
             s_ring_count,
             (long long)(esp_timer_get_time() / 1000000LL),
-            (unsigned long)esp_get_free_heap_size()
+            (unsigned long)esp_get_free_heap_size(),
+            esp_app_get_description()->version
         );
 
         esp_mqtt_client_publish(s_client, s_status_topic,

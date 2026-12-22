@@ -1,13 +1,15 @@
 /**
  * WiFi CSI Firmware — Compile-time Configuration
  *
- * All values are pulled from Kconfig (menuconfig / sdkconfig.defaults).
- * Override per board by running `idf.py menuconfig` or editing sdkconfig.
+ * Role, rate and LED come from Kconfig. WiFi, floor, broker and board id
+ * come from g_cfg (board_config.c): compiled in for a USB flash, then kept
+ * in NVS so an over-the-air image needs none of them.
  */
 
 #pragma once
 
 #include "sdkconfig.h"
+#include "board_config.h"
 
 /* ── Board Role ─────────────────────────────────────────────────────── */
 
@@ -21,21 +23,21 @@
 
 /* ── WiFi ───────────────────────────────────────────────────────────── */
 
-#define WIFI_SSID          CONFIG_CSI_WIFI_SSID
-#define WIFI_PASSWORD      CONFIG_CSI_WIFI_PASSWORD
-#define WIFI_CHANNEL       CONFIG_CSI_WIFI_CHANNEL
-#define WIFI_BSSID         CONFIG_CSI_WIFI_BSSID   /* "" = pick by channel */
+#define WIFI_SSID          g_cfg.wifi_ssid
+#define WIFI_PASSWORD      g_cfg.wifi_pass
+#define WIFI_CHANNEL       g_cfg.wifi_channel
+#define WIFI_BSSID         g_cfg.wifi_bssid   /* "" = pick by channel */
 
 /* ── Floor ──────────────────────────────────────────────────────────── */
 
-#define FLOOR_ID           CONFIG_CSI_FLOOR_ID
+#define FLOOR_ID           g_cfg.floor_id
 
 /* ── MQTT ───────────────────────────────────────────────────────────── */
 
-#define MQTT_BROKER_IP     CONFIG_CSI_MQTT_BROKER_IP
-#define MQTT_BROKER_PORT   CONFIG_CSI_MQTT_BROKER_PORT
-#define MQTT_USERNAME      CONFIG_CSI_MQTT_USERNAME
-#define MQTT_PASSWORD      CONFIG_CSI_MQTT_PASSWORD
+#define MQTT_BROKER_IP     g_cfg.mqtt_ip
+#define MQTT_BROKER_PORT   g_cfg.mqtt_port
+#define MQTT_USERNAME      g_cfg.mqtt_user
+#define MQTT_PASSWORD      g_cfg.mqtt_pass
 
 /* ── TX Mode ────────────────────────────────────────────────────────── */
 
@@ -49,7 +51,7 @@
 
 /* ── Board Identity ─────────────────────────────────────────────────── */
 
-#define BOARD_ID           CONFIG_CSI_BOARD_ID
+#define BOARD_ID           g_cfg.board_id
 
 /* ── Status LED ─────────────────────────────────────────────────────── */
 

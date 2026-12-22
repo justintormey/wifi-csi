@@ -77,8 +77,10 @@ umask 077
     echo "CONFIG_CSI_WIFI_CHANNEL=${CSI_CHANNEL:-1}"
     echo "CONFIG_CSI_WIFI_BSSID=\"$(esc "${CSI_WIFI_BSSID:-}")\""
     echo "CONFIG_CSI_FLOOR_ID=$(( ${CSI_FLOOR:-1} - 1 ))"
+    ip=$(ssh "$hub" 'ipconfig getifaddr "$(route -n get default | awk "/interface:/{print \$2}")"')
+    # Every board checks the hub for new firmware (firmware/ota-publish.sh)
+    echo "CONFIG_CSI_OTA_URL=\"http://$ip:8770/firmware\""
     if [ "$role" = rx ]; then  # only receivers talk to the broker
-        ip=$(ssh "$hub" 'ipconfig getifaddr "$(route -n get default | awk "/interface:/{print \$2}")"')
         password=$(ssh "$hub" sudo -n cat /opt/homeserver/wifi-csi/secrets/board-password)
         echo "CONFIG_CSI_MQTT_BROKER_IP=\"$ip\""
         echo "CONFIG_CSI_MQTT_USERNAME=\"csi-board\""

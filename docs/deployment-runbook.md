@@ -70,6 +70,10 @@ The dashboard should change from **NO SENSORS** to **LIVE**. The sender never pu
 
 They are in `backend/config/sensors.yaml`; after editing that file run `deploy/mac/deploy-mac-hub.sh`.
 
+### Later firmware updates: no USB
+
+From 0.15.0 the boards update themselves. Run `firmware/ota-publish.sh`, and within about 3 minutes every board downloads the new image, reboots into it, and keeps it once it rejoins WiFi (otherwise it goes back to the old one). `curl -s http://jmini.local:8770/api/firmware` shows what each board runs. USB is only needed to change the WiFi password, broker or partition layout.
+
 ---
 
 ## 3. Mount the boards (~30 min)

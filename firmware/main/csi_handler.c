@@ -132,9 +132,15 @@ static bool s_len_warned = false;
  * 0..31, -32..-1 (ESP-IDF Wi-Fi guide, CSI section). Only -26..-1 and
  * 1..26 carry signal; DC and the guard bands are always zero. Receivers
  * send those 52 in frequency order, -26 first, so the backend's phase fit
- * runs across a straight frequency axis. An HT40 frame (228 or more values)
- * keeps the original 114-subcarrier layout. */
+ * runs across a straight frequency axis.
+ *
+ * With both L-LTF and HT-LTF enabled, an HT20 frame arrives as 256 values:
+ * the L-LTF's 64 subcarriers, then the HT-LTF's 64 (seen on the XIAO
+ * ESP32-S3, 2026-12-22). The HT-LTF half is used: with ltf_merge_en it is
+ * the average of both. A legacy frame has only the L-LTF (128 values). An
+ * HT40 frame (other lengths, 228 or more) keeps the 114-subcarrier layout. */
 #define CSI_HT20_RAW_LEN  128
+#define CSI_HT20_LLTF_HTLTF_LEN 256
 
 /** Source index (complex) in the raw HT20 buffer for output subcarrier k. */
 static inline int ht20_source_index(int k) {
@@ -162,7 +168,10 @@ static size_t serialize_csi_packet(
     int iq_len
 ) {
     int n;
-    if (iq_len == CSI_HT20_RAW_LEN) {
+    if (iq_len == CSI_HT20_LLTF_HTLTF_LEN) {
+        iq_data += CSI_HT20_RAW_LEN;  /* skip the L-LTF half */
+        n = CSI_HT20_SUBCARRIERS;
+    } else if (iq_len == CSI_HT20_RAW_LEN) {
         n = CSI_HT20_SUBCARRIERS;
     } else if (iq_len >= CSI_NUM_SUBCARRIERS * 2) {
         n = CSI_NUM_SUBCARRIERS;
@@ -227,7 +236,7 @@ static void csi_rx_callback(void *ctx, wifi_csi_info_t *info) {
     if (len == 0) {
         if (!s_len_warned) {
             ESP_LOGW(TAG, "Dropping CSI with unexpected length %d "
-                     "(expected 128 for HT20 or >= 228 for HT40)", info->len);
+                     "(expected 128 or 256 for HT20, >= 228 for HT40)", info->len);
             s_len_warned = true;
         }
         return;

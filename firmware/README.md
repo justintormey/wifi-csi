@@ -72,6 +72,21 @@ idf.py build flash -p /dev/ttyUSB1
 
 Alternatively, override settings without menuconfig by editing `sdkconfig.defaults` and running `idf.py fullclean && idf.py build`.
 
+## Over-the-air updates (0.15.0)
+
+Boards flashed over USB with 0.15.0 or later update themselves from the hub:
+
+```bash
+firmware/ota-publish.sh                 # build and publish rx-esp32s3 and tx-esp32
+firmware/ota-publish.sh rx-esp32s3      # receivers only
+curl -s http://jmini.local:8770/api/firmware   # published versions, and what each board runs
+```
+
+- Every board fetches `http://<hub>:8770/firmware/manifest.json` 20 s after boot and every 3 minutes. If its image's version differs from the running one, it downloads it into the other app slot (`partitions.csv`: two 1.875 MB slots, fits the ESP32-CAM's 4 MB) and reboots.
+- The new image is on trial until it joins WiFi. If it crashes or never joins, the WiFi watchdog restarts the board and the bootloader goes back to the previous image; that version is then skipped.
+- OTA images carry no WiFi, broker or board settings (`CONFIG_CSI_PROVISION=n`). A USB flash compiles them in and saves them to NVS (`main/board_config.c`); every later image reads them from there. To change WiFi or the broker, USB-flash the board again.
+- Changing the partition layout or bootloader still needs USB.
+
 ## Binary Packet Format
 
 RX boards publish 478-byte binary packets to MQTT topic `csi/{floor}/{rx_mac}`. The topic counts floors from 1; the floor ID byte in the packet counts from 0.
@@ -93,12 +108,16 @@ All values are little-endian. Matches `backend/collector/csi_packet.py`.
 firmware/
 ├── CMakeLists.txt          # ESP-IDF project file
 ├── sdkconfig.defaults      # Default build config
+├── partitions.csv          # Two app slots for over-the-air updates
+├── ota-publish.sh          # Build OTA images and publish them on the hub
 ├── README.md               # This file
 └── main/
     ├── CMakeLists.txt      # Component registration
     ├── Kconfig.projbuild   # Menuconfig definitions
     ├── config.h            # Compile-time constants from Kconfig
     ├── main.c              # WiFi init, role dispatch (TX/RX)
+    ├── board_config.c/h    # WiFi/broker/board settings: compiled in, saved to NVS
+    ├── ota_update.c/h      # Over-the-air updates from the hub
     ├── csi_handler.c/h     # CSI callback + binary serialization
     └── mqtt_client.c       # MQTT publish (QoS 0)
     └── mqtt_client_csi.h   # MQTT client header
