@@ -4,7 +4,19 @@ This document covers the hardware requirements, wiring, antenna placement, and m
 
 ---
 
-## Bill of Materials
+## Boards actually in use (floor 1, since 2026-12-21)
+
+Nothing was bought for phase 1: it runs on boards already on hand. The DevKitC list below is the original plan and still works.
+
+| Role | Board | Qty | Bought | Notes |
+|---|---|---|---|---|
+| Sender (f1-tx) | ESP32-CAM, Aideepen ESP32-CAM-MB with the USB-C/CH340 base | 1 (+1 spare) | May 2025 | Classic ESP32 (`esp32` target), 4 MB flash, PCB antenna. Status LED on GPIO 33; GPIO 4 is the camera flash LED and stays off. Camera unused. |
+| Receivers (f1-rx-a, -b, -c) | Seeed XIAO ESP32-S3 | 3 | Jul 2025 | `esp32s3` target, 8 MB flash, 8 MB octal PSRAM (left off), external FPC antenna attached. USB-C goes straight to the chip (USB Serial/JTAG, `/dev/cu.usbmodem*`). User LED on GPIO 21. |
+| Hub | jmini (always-on Mac) | 1 | owned | Broker, backend, dashboard. No Raspberry Pi. |
+
+The sender only transmits, so the classic ESP32 is fine there; all CSI comes from the S3 receivers. Flash them with `firmware/flash-desk.sh` (see `docs/deployment-runbook.md`).
+
+## Bill of Materials (original plan)
 
 ### Phase 1 — Single Floor Validation (~$52, or ~$140 with a Raspberry Pi)
 

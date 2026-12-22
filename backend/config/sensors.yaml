@@ -7,44 +7,46 @@
 
 # ── Phase 1: Single floor (1st Floor) ──
 # 1 TX + 3 RX boards. Phase 2 adds floors 2 and 3.
+# Floor 1 MACs are the real boards (flashed 2026-12-21); positions are still
+# the planned ones, not measured. Floors 2 and 3 are placeholders.
 
 sensors:
   # ── Floor 1: 1st Floor (Channel 1) ──
-  - mac: "aa:bb:cc:dd:01:00"
+  - mac: "8c:4f:00:d0:69:a0"
     role: tx
     floor: 1
     channel: 1
     position:
       x: 11.25  # center of family room main body
       y: 5.25
-    label: "Floor 1 TX (family room ceiling)"
+    label: "Floor 1 TX f1-tx, ESP32-CAM (family room ceiling)"
 
-  - mac: "aa:bb:cc:dd:01:01"
+  - mac: "8c:bf:ea:8e:9a:88"
     role: rx
     floor: 1
     channel: 1
     position:
       x: 0.5
       y: 0.5
-    label: "Floor 1 RX-A (parlor corner)"
+    label: "Floor 1 RX-A f1-rx-a, XIAO ESP32-S3 (parlor corner)"
 
-  - mac: "aa:bb:cc:dd:01:02"
+  - mac: "d8:3b:da:74:82:14"
     role: rx
     floor: 1
     channel: 1
     position:
       x: 17.5
       y: 0.5
-    label: "Floor 1 RX-B (garage corner right)"
+    label: "Floor 1 RX-B f1-rx-b, XIAO ESP32-S3 (garage corner right)"
 
-  - mac: "aa:bb:cc:dd:01:03"
+  - mac: "d8:3b:da:74:f4:24"
     role: rx
     floor: 1
     channel: 1
     position:
       x: 0.5
       y: 10.0
-    label: "Floor 1 RX-C (office corner)"
+    label: "Floor 1 RX-C f1-rx-c, XIAO ESP32-S3 (office corner)"
 
   # ── Floor 2: 2nd Floor (Channel 6) ──
   - mac: "aa:bb:cc:dd:02:00"

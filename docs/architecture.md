@@ -19,7 +19,7 @@ Technical reference for the WiFi CSI people tracking and vital signs monitoring 
               ┌─────────────────┘            └──────────────────┐
               │                                                 │
     ┌─────────┴──────────┐                          ┌───────────┴──────────┐
-    │   ESP32-S3 (TX)    │  UDP unicast @ 100Hz     │   ESP32-S3 (RX) ×3  │
+    │   ESP32 (TX)       │  ESP-NOW bcast @ 100Hz   │   ESP32-S3 (RX) ×3  │
     │   STA mode         │ ──────────────────────── │   STA mode           │
     │   Central ceiling  │                          │   Walls/corners      │
     └────────────────────┘                          └───────────┬──────────┘
@@ -76,12 +76,12 @@ Each floor has 4 ESP32-S3 boards on a dedicated WiFi channel:
 
 | Board | Role | Placement | Channel |
 |-------|------|-----------|---------|
-| TX | Sends UDP frames at 100Hz | Central ceiling | Floor-specific (1, 6, or 11) |
+| TX | Broadcasts ESP-NOW frames at 100Hz | Central ceiling | Floor-specific (1, 6, or 11) |
 | RX #1 | Extracts CSI from TX frames | NW corner wall | Same as TX |
 | RX #2 | Extracts CSI from TX frames | NE corner wall | Same as TX |
 | RX #3 | Extracts CSI from TX frames | South wall center | Same as TX |
 
-All boards connect to house WiFi as **stations (STA mode)** — not promiscuous mode. This is a critical architectural decision: promiscuous mode is mutually exclusive with maintaining a station connection on single-band ESP32-S3 hardware. STA mode allows each board to both send/receive CSI frames and use the house WiFi for MQTT backhaul.
+All boards connect to house WiFi as **stations (STA mode)**, which puts them on the AP's channel and gives receivers their MQTT backhaul. Receivers also turn on promiscuous mode while connected (as Espressif's esp-csi receiver does), so CSI is reported for the sender's broadcasts; this works on the real boards (2026-12-21). The sender's ESP-NOW frames follow the AP's channel and width: on a 20 MHz AP channel they are HT20.
 
 Floors use non-overlapping 2.4GHz channels (1, 6, 11) to prevent inter-floor interference. Cross-floor attenuation (~10-15 dB/floor) enables floor discrimination.
 
@@ -98,7 +98,7 @@ Floors use non-overlapping 2.4GHz channels (1, 6, 11) to prevent inter-floor int
 
 ### 1. CSI Extraction (Firmware)
 
-The TX board sends UDP unicast packets at 100Hz. Each RX board registers an `esp_wifi_set_csi_rx_cb()` callback that fires on every received frame, providing:
+The TX board broadcasts ESP-NOW frames at 100Hz at an 802.11n rate, straight to the receivers (a UDP packet between two stations goes through the AP, so receivers would measure the AP instead). Each RX board learns the sender's MAC from its first frame and registers an `esp_wifi_set_csi_rx_cb()` callback that keeps only that sender's frames, providing:
 
 - **114 subcarriers** (HT40 mode) of complex I/Q values
 - RSSI, timestamp, TX/RX MAC addresses

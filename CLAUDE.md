@@ -114,7 +114,7 @@ wifi-csi/
 ## Hardware
 
 **Phase 1 (single floor):**
-- 4 × ESP32-S3-DevKitC-1 (N16R8): 1 TX + 3 RX (ceiling center + wall/corner triangulation)
+- In use: 1 × ESP32-CAM (TX) + 3 × Seeed XIAO ESP32-S3 (RX). Originally planned: 4 × ESP32-S3-DevKitC-1 (N16R8)
 - Hub: jmini, an always-on Mac (broker + backend + dashboard). A Raspberry Pi 4 is optional
 - Total cost: ~$65 without a Pi
 
@@ -132,13 +132,13 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 - ✅ Vitals (breathing FFT, heart rate CWT, motion detection)
 - ✅ Backend → FastAPI WebSocket pipeline
 - ✅ **Hub on jmini** (0.9.0): `deploy/mac/deploy-mac-hub.sh`, dashboard on port 8770
-- ⏳ **ESP32 flashing**: not yet done (`firmware/flash-board.sh`, `docs/deployment-runbook.md`)
-- ⏳ **Integration testing on live hardware** — not yet done
+- ✅ **Floor 1 boards flashed** (0.11.0): ESP32-CAM sender + 3 XIAO ESP32-S3 receivers, live packets at the hub (`firmware/flash-desk.sh`, `docs/deployment-runbook.md`)
+- ⏳ **Real tracking on live hardware**: positions not real yet (calibration not wired; 64 subcarriers on a 20 MHz router channel)
 - ⏳ **Setup guide for Saturday project** — needs writing
 
 ## Key Decisions & Non-Obvious Choices
 
-1. **ESP32-S3 in STA mode** — All boards connect to house WiFi as stations. Original plan used promiscuous mode, but it's mutually exclusive with station connection. TX sends CSI feedback via UDP unicast @ 100Hz.
+1. **STA mode + ESP-NOW sender** — All boards connect to house WiFi as stations, locked to the floor's channel. The sender broadcasts ESP-NOW at 100 Hz straight to the receivers (UDP would go through the AP); receivers keep CSI only from the sender and run promiscuous mode while connected.
 
 2. **HT40 mode (114 subcarriers)** — Upgraded from HT20 (52 subcarriers) at no cost for better localization accuracy.
 

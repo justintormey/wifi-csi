@@ -40,8 +40,11 @@
 
 #define TX_RATE_HZ         CONFIG_CSI_TX_RATE_HZ
 #define TX_INTERVAL_US     (1000000 / TX_RATE_HZ)
-#define TX_TARGET_IP       CONFIG_CSI_TX_TARGET_IP
-#define TX_UDP_PORT        CONFIG_CSI_TX_UDP_PORT
+
+/** First bytes of every sender frame, so receivers know which ESP-NOW
+ *  sender to measure (they learn its MAC from the first frame they hear). */
+#define TX_FRAME_MAGIC     "WCSI"
+#define TX_FRAME_MAGIC_LEN 4
 
 /* ── Board Identity ─────────────────────────────────────────────────── */
 
@@ -49,7 +52,12 @@
 
 /* ── Status LED ─────────────────────────────────────────────────────── */
 
-#define STATUS_LED_GPIO    CONFIG_CSI_STATUS_LED_GPIO
+#define STATUS_LED_GPIO    CONFIG_CSI_STATUS_LED_GPIO   /* -1 = no LED */
+#ifdef CONFIG_CSI_STATUS_LED_ACTIVE_LOW
+#define STATUS_LED_ON_LEVEL  0
+#else
+#define STATUS_LED_ON_LEVEL  1
+#endif
 
 /* ── WiFi Watchdog ─────────────────────────────────────────────────── */
 

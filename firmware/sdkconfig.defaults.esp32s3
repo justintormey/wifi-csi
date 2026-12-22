@@ -1,0 +1,8 @@
+# Seeed XIAO ESP32-S3 (receivers): 8 MB flash, 8 MB octal PSRAM, USB-C on the
+# chip's own USB Serial/JTAG, user LED on GPIO 21 (lights when low).
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+# The firmware never uses PSRAM; leaving it off means one less thing to fail
+# at boot on boards that have none (an ESP32-S3-DevKitC N16R8 works too).
+# CONFIG_SPIRAM is not set
+# Logs go out of the USB-C port (no USB-to-UART chip on the XIAO).
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

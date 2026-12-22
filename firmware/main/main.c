@@ -4,7 +4,7 @@
  * Initializes NVS, WiFi (STA mode), and dispatches to TX or RX mode
  * based on compile-time configuration (Kconfig / sdkconfig).
  *
- * TX mode: Sends UDP unicast frames at the configured rate (default 100Hz).
+ * TX mode: Broadcasts ESP-NOW frames at the configured rate (default 100Hz).
  * RX mode: Registers CSI callback, serializes I/Q data, publishes via MQTT.
  */
 
@@ -22,10 +22,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
-#include "lwip/sockets.h"
+#include "esp_app_desc.h"
+#include "esp_now.h"
 #include "nvs_flash.h"
 
-#include <fcntl.h>
 #include <inttypes.h>
 #include <string.h>
 
@@ -87,13 +87,34 @@ static void wifi_init_sta(void) {
     strncpy((char *)wifi_config.sta.ssid, WIFI_SSID, sizeof(wifi_config.sta.ssid));
     strncpy((char *)wifi_config.sta.password, WIFI_PASSWORD, sizeof(wifi_config.sta.password));
 
+    /* Only ever use this floor's channel. With a mesh router every node has
+     * the same SSID on its own channel, and a board that joins another node
+     * never hears its floor's sender (seen 2026-12-21: f1-rx-c joined the
+     * channel 6 node while the sender was on channel 1). Limiting the scan to
+     * one channel and taking the strongest AP there keeps all boards of a
+     * floor together. If no AP is on this channel, the board never connects
+     * and the WiFi watchdog keeps restarting it. */
+    wifi_country_t country = {
+        .cc     = "US",
+        .schan  = WIFI_CHANNEL,
+        .nchan  = 1,
+        .policy = WIFI_COUNTRY_POLICY_MANUAL,
+    };
+    wifi_config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    wifi_config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_country(&country));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
 
     /* Enable HT40 for 114 subcarriers. */
     ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT40));
 
     ESP_ERROR_CHECK(esp_wifi_start());
+
+    /* No modem sleep: a sleeping receiver misses most of the 100 Hz frames,
+     * and the sender's timing gets bursty. */
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
 
     ESP_LOGI(TAG, "WiFi STA init complete, connecting to %s (ch %d)...",
              WIFI_SSID, WIFI_CHANNEL);
@@ -104,32 +125,45 @@ static void wifi_init_sta(void) {
     ESP_LOGI(TAG, "WiFi connected");
 }
 
-/* ── TX mode: UDP frame sender (esp_timer-based) ──────────────────── */
+/* ── TX mode: ESP-NOW broadcast sender (esp_timer-based) ───────────── */
 
 #if BOARD_ROLE_TX
+
+/*
+ * Why ESP-NOW and not UDP: a UDP packet from one station to another goes
+ * through the access point, so receivers would measure the AP's signal, not
+ * this board's, and broadcasts are resent by the AP at a legacy rate with no
+ * HT training field. An ESP-NOW broadcast goes straight over the air from
+ * this board at an HT rate on the AP's channel, which is what Espressif's own
+ * esp-csi sender does. Receivers stay connected to the AP for MQTT.
+ */
 
 /** TX rate logging interval in seconds. */
 #define TX_LOG_INTERVAL_S  10
 
-/** State shared between timer callback and rate-logging task. */
-static int s_tx_sock = -1;
-static struct sockaddr_in s_tx_dest;
+static const uint8_t s_broadcast[ESP_NOW_ETH_ALEN] =
+    {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+
+typedef struct __attribute__((packed)) {
+    char     magic[TX_FRAME_MAGIC_LEN];
+    uint32_t seq;
+} tx_frame_t;
+
 static uint32_t s_tx_seq = 0;
-static volatile uint32_t s_tx_count = 0;       /* Packets sent since last log. */
+static volatile uint32_t s_tx_count = 0;       /* Frames queued since last log. */
 static volatile uint32_t s_tx_errors = 0;      /* Send errors since last log. */
 
 /**
- * esp_timer callback — fires every TX_INTERVAL_US (10,000 µs for 100Hz).
- * Runs in the esp_timer task context (not ISR), so lwIP sendto() is safe.
+ * esp_timer callback: fires every TX_INTERVAL_US (10,000 us for 100 Hz).
+ * Runs in the esp_timer task, so esp_now_send() is safe here.
  */
 static void tx_timer_callback(void *arg) {
-    s_tx_seq++;
-    int err = sendto(s_tx_sock, &s_tx_seq, sizeof(s_tx_seq), 0,
-                     (struct sockaddr *)&s_tx_dest, sizeof(s_tx_dest));
-    if (err < 0) {
-        s_tx_errors++;
-    } else {
+    tx_frame_t frame = { .seq = ++s_tx_seq };
+    memcpy(frame.magic, TX_FRAME_MAGIC, TX_FRAME_MAGIC_LEN);
+    if (esp_now_send(s_broadcast, (const uint8_t *)&frame, sizeof(frame)) == ESP_OK) {
         s_tx_count++;
+    } else {
+        s_tx_errors++;
     }
 }
 
@@ -150,30 +184,35 @@ static void tx_rate_log_task(void *arg) {
 }
 
 /**
- * Initialize TX mode: create UDP socket, start esp_timer, start rate logger.
+ * Initialize TX mode: ESP-NOW broadcast peer at an HT rate, start the timer
+ * and the rate logger.
  */
 static void tx_start(void) {
-    /* Set up destination address. */
-    s_tx_dest.sin_family = AF_INET;
-    s_tx_dest.sin_port = htons(TX_UDP_PORT);
-    inet_aton(TX_TARGET_IP, &s_tx_dest.sin_addr);
+    ESP_ERROR_CHECK(esp_now_init());
 
-    /* Create non-blocking UDP socket. */
-    s_tx_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (s_tx_sock < 0) {
-        ESP_LOGE(TAG, "Failed to create UDP socket: errno %d", errno);
-        return;
+    esp_now_peer_info_t peer = {
+        .channel = 0,            /* 0 = the channel the STA is on now */
+        .ifidx   = WIFI_IF_STA,
+        .encrypt = false,
+    };
+    memcpy(peer.peer_addr, s_broadcast, ESP_NOW_ETH_ALEN);
+    ESP_ERROR_CHECK(esp_now_add_peer(&peer));
+
+    /* An HT (802.11n) frame carries the HT-LTF that gives receivers the full
+     * set of subcarriers; the default ESP-NOW rate is 1 Mbps 802.11b, which
+     * gives no usable CSI. HT40 only works if the AP's channel is 40 MHz
+     * wide; otherwise fall back to HT20. */
+    esp_now_rate_config_t rate = {
+        .phymode = WIFI_PHY_MODE_HT40,
+        .rate    = WIFI_PHY_RATE_MCS0_LGI,
+    };
+    esp_err_t err = esp_now_set_peer_rate_config(s_broadcast, &rate);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "HT40 rate refused (%s), using HT20", esp_err_to_name(err));
+        rate.phymode = WIFI_PHY_MODE_HT20;
+        ESP_ERROR_CHECK(esp_now_set_peer_rate_config(s_broadcast, &rate));
     }
 
-    /* Enable broadcast if target is broadcast address. */
-    int broadcast = 1;
-    setsockopt(s_tx_sock, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast));
-
-    /* Make socket non-blocking so timer callback never stalls. */
-    int flags = fcntl(s_tx_sock, F_GETFL, 0);
-    fcntl(s_tx_sock, F_SETFL, flags | O_NONBLOCK);
-
-    /* Create periodic esp_timer for precise TX interval. */
     const esp_timer_create_args_t timer_args = {
         .callback = tx_timer_callback,
         .name = "tx_timer",
@@ -182,8 +221,8 @@ static void tx_start(void) {
     ESP_ERROR_CHECK(esp_timer_create(&timer_args, &tx_timer));
     ESP_ERROR_CHECK(esp_timer_start_periodic(tx_timer, TX_INTERVAL_US));
 
-    ESP_LOGI(TAG, "TX timer started: %d Hz (%d µs) to %s:%d",
-             TX_RATE_HZ, TX_INTERVAL_US, TX_TARGET_IP, TX_UDP_PORT);
+    ESP_LOGI(TAG, "TX started: ESP-NOW broadcast, %d Hz, %s MCS0",
+             TX_RATE_HZ, rate.phymode == WIFI_PHY_MODE_HT40 ? "HT40" : "HT20");
 
     /* Start rate-logging task on core 0 (low priority). */
     xTaskCreatePinnedToCore(tx_rate_log_task, "tx_log", 2048, NULL, 2, NULL, 0);
@@ -219,7 +258,7 @@ static void wifi_watchdog_task(void *arg) {
 /* ── App main ──────────────────────────────────────────────────────── */
 
 void app_main(void) {
-    ESP_LOGI(TAG, "WiFi CSI Firmware v0.1.0");
+    ESP_LOGI(TAG, "WiFi CSI Firmware %s", esp_app_get_description()->version);
     ESP_LOGI(TAG, "Board: %s | Role: %s | Floor: %d | Channel: %d",
              BOARD_ID,
              BOARD_ROLE_TX ? "TX" : "RX",
@@ -250,7 +289,7 @@ void app_main(void) {
     xTaskCreatePinnedToCore(wifi_watchdog_task, "wifi_wd", 2048, NULL, 3, NULL, 0);
 
 #if BOARD_ROLE_TX
-    /* TX mode: start esp_timer-driven UDP sender. */
+    /* TX mode: start esp_timer-driven ESP-NOW sender. */
     ESP_LOGI(TAG, "Starting TX mode (%d Hz)", TX_RATE_HZ);
     tx_start();
 #else

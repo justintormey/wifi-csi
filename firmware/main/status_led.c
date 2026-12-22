@@ -21,8 +21,9 @@
 
 static atomic_int s_state = LED_STATE_CONNECTING;
 
-static void led_on(void)  { gpio_set_level(STATUS_LED_GPIO, 1); }
-static void led_off(void) { gpio_set_level(STATUS_LED_GPIO, 0); }
+#if STATUS_LED_GPIO >= 0
+static void led_on(void)  { gpio_set_level(STATUS_LED_GPIO, STATUS_LED_ON_LEVEL); }
+static void led_off(void) { gpio_set_level(STATUS_LED_GPIO, !STATUS_LED_ON_LEVEL); }
 
 static void status_led_task(void *arg) {
     while (1) {
@@ -54,8 +55,10 @@ static void status_led_task(void *arg) {
         }
     }
 }
+#endif
 
 void status_led_init(void) {
+#if STATUS_LED_GPIO >= 0
     gpio_config_t io_conf = {
         .pin_bit_mask = (1ULL << STATUS_LED_GPIO),
         .mode         = GPIO_MODE_OUTPUT,
@@ -67,8 +70,10 @@ void status_led_init(void) {
     led_off();
 
     xTaskCreatePinnedToCore(status_led_task, "led_task", 2048, NULL, 2, NULL, 0);
+#endif
 }
 
 void status_led_set(led_state_t state) {
+    /* Harmless with no LED: the state is stored and never shown. */
     atomic_store(&s_state, state);
 }

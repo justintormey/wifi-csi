@@ -1,0 +1,5 @@
+# ESP32-CAM (sender), flashed through its USB-C/CH340 base: 4 MB flash,
+# PSRAM unused, red LED on GPIO 33 (lights when low). GPIO 4 is the camera
+# flash LED and is never touched.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# CONFIG_SPIRAM is not set

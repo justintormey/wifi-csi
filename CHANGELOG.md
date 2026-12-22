@@ -2,6 +2,33 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-21
+
+First real boards. Floor 1 runs on boards already on hand: an ESP32-CAM sender and three Seeed XIAO ESP32-S3 receivers. All three receivers publish live CSI to the hub on jmini at about 95 packets a second each.
+
+### Changed (breaking)
+- The sender broadcasts ESP-NOW frames at an 802.11n rate (MCS0) instead of UDP packets. UDP between two stations goes through the access point, so receivers measured the AP, and the AP resends broadcasts at a legacy rate. ESP-NOW goes straight from sender to receivers. A sender on older firmware is not heard by these receivers.
+- Receivers keep CSI only from the sender: they learn its MAC from its first frame and drop everything else (AP beacons, phones, neighbours). Nothing is published until a sender is heard.
+- Boards scan only their floor's channel and join the strongest AP on it, so a mesh router cannot split a floor's boards across nodes.
+- `flash-board.sh` builds on jmini over ssh (ESP-IDF v5.2.5 on `/Volumes/jDrive/esp`) and flashes from this Mac with esptool from `.venv-flash/`. `BUILD_HOST=local` keeps the old local build. The port can be `auto`.
+- Removed the TX target IP and UDP port settings.
+
+### Added
+- `esp32` build target for the ESP32-CAM sender (4 MB flash, LED on GPIO 33; the GPIO 4 flash LED is never used). Per-target settings in `sdkconfig.defaults.esp32` and `sdkconfig.defaults.esp32s3`.
+- XIAO ESP32-S3 receivers: 8 MB flash, logs over the USB-C port (USB Serial/JTAG), LED on GPIO 21.
+- Status LED can be active low or off (`-1`).
+- `firmware/flash-desk.sh`: flashes the sender and three receivers one at a time, asking for the WiFi once.
+- The firmware reports the repo version at boot.
+- Real floor 1 MACs in `sensors.yaml`.
+
+### Fixed
+- WiFi modem sleep is off on all boards; a sleeping receiver misses most of the 100 Hz frames.
+- PSRAM is off: the firmware never used it, and a board without it would fail at boot.
+
+### Known
+- The router's 2.4 GHz channel is 20 MHz wide, so frames are HT20 and receivers report 64 subcarriers; the other 50 of the 114 the backend expects are zero.
+- Positions and occupancy shown while packets arrive are not real yet: calibration is not wired to live packets (unchanged from 0.9.0).
+
 ## [0.10.0] - 2026-12-21
 
 ### Added

@@ -1,15 +1,23 @@
-# WiFi CSI Firmware (ESP32-S3)
+# WiFi CSI Firmware (ESP32 / ESP32-S3)
 
-ESP-IDF firmware for the WiFi CSI people tracking system. Each ESP32-S3 board runs in either **TX** (transmitter) or **RX** (receiver) mode.
+ESP-IDF v5.2.5 firmware for the WiFi CSI people tracking system. Each board runs in either **TX** (transmitter) or **RX** (receiver) mode.
 
-- **TX boards** send UDP frames at 100Hz to stimulate CSI on receivers.
-- **RX boards** extract CSI from received frames (114 subcarriers, HT40) and publish binary packets via MQTT.
+- **TX boards** broadcast ESP-NOW frames at 100 Hz at an 802.11n rate (MCS0, HT40 if the AP's channel is 40 MHz wide, else HT20). The frames go straight from the sender to the receivers, not through the AP.
+- **RX boards** stay connected to the AP for MQTT, learn the sender's MAC from its first frame, keep CSI only from that sender, and publish binary packets via MQTT.
+
+## Boards in use (floor 1 desk kit)
+
+| Role | Board | Target | LED | Port on a Mac |
+|---|---|---|---|---|
+| TX | ESP32-CAM on its USB-C/CH340 base | `esp32` | GPIO 33, active low (GPIO 4 is the flash LED, never used) | `/dev/cu.usbserial-*` |
+| RX ×3 | Seeed XIAO ESP32-S3, external antenna | `esp32s3` | GPIO 21, active low | `/dev/cu.usbmodem*` (USB Serial/JTAG) |
+
+Per-target settings live in `sdkconfig.defaults.esp32` and `sdkconfig.defaults.esp32s3`; ESP-IDF loads the one for the target after `sdkconfig.defaults`. PSRAM is off on both (the firmware never uses it). An ESP32-S3-DevKitC works as a receiver with the same image; set the LED GPIO to suit.
 
 ## Prerequisites
 
-- [ESP-IDF v5.x](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/get-started/) installed and sourced
-- ESP32-S3-DevKitC-1 (N16R8 recommended)
-- USB cable for flashing
+- ESP-IDF v5.2.5 with the `esp32` and `esp32s3` targets. `flash-board.sh` builds on jmini by default (`/Volumes/jDrive/esp`), so the Mac doing the flashing needs only esptool, which the script installs into `.venv-flash/`.
+- A USB data cable
 
 ## Quick Start
 
@@ -26,7 +34,7 @@ idf.py build
 idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-**Easier:** `firmware/flash-board.sh tx|rx <board-id> <serial-port>` sets everything for one board, including the hub address and broker password, without leaving secrets in this folder. See [`docs/deployment-runbook.md`](../docs/deployment-runbook.md).
+**Easier:** `firmware/flash-desk.sh` flashes the whole desk kit, one board at a time, asking for the WiFi once. `firmware/flash-board.sh tx|rx <board-id> <serial-port|auto>` does one board. Both set everything for one board, including the hub address and broker password, without leaving secrets in this folder. See [`docs/deployment-runbook.md`](../docs/deployment-runbook.md).
 
 ## Configuration
 
@@ -42,10 +50,10 @@ All settings are configurable via `idf.py menuconfig` under **WiFi CSI Configura
 | MQTT Broker IP | `192.168.1.100` | Hub IP |
 | MQTT Broker Port | `1883` | Mosquitto default |
 | MQTT Username / Password | empty | Broker login; leave empty for an open broker |
-| TX Rate | `100` Hz | UDP frame rate (TX boards only) |
+| TX Rate | `100` Hz | ESP-NOW broadcast rate (TX boards only) |
 | Board ID | `board-01` | Human-readable label |
-| TX Target IP | `255.255.255.255` | UDP destination (TX boards) |
-| TX UDP Port | `5500` | UDP port (TX boards) |
+| Status LED GPIO | `21` (S3), `33` (ESP32) | `-1` for no LED |
+| Status LED active low | yes | Both boards light the LED on a low pin |
 
 ### Per-Board Flashing
 

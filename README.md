@@ -102,10 +102,8 @@ The backend serves the dashboard. The badge at the top says where the data comes
 ### 4. Flash firmware (when you have hardware)
 
 ```bash
-# Install ESP-IDF 5.x first: https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/get-started/
-source $HOME/esp/esp-idf/export.sh
-firmware/flash-board.sh tx f1-tx   <serial-port>   # sender
-firmware/flash-board.sh rx f1-rx-a <serial-port>   # receiver
+# Builds on jmini (ESP-IDF v5.2.5 on /Volumes/jDrive/esp), flashes from this Mac.
+firmware/flash-desk.sh   # ESP32-CAM sender + 3 XIAO ESP32-S3 receivers, one at a time
 ```
 
 ### 5. Deploy the hub

@@ -28,6 +28,7 @@
 #include "mqtt_client_csi.h"
 
 #include "esp_log.h"
+#include "esp_now.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "esp_wifi_types.h"
@@ -49,7 +50,7 @@ static const char *TAG = "csi_handler";
 /* ── Rate limiting ────────────────────────────────────────────────── */
 
 /** Maximum packets per second accepted from the CSI callback. */
-#define CSI_MAX_RATE_HZ       100
+#define CSI_MAX_RATE_HZ       120  /* headroom over the 100 Hz sender so timing jitter does not drop frames */
 
 /** Minimum interval between accepted packets (microseconds). */
 #define CSI_MIN_INTERVAL_US   (1000000 / CSI_MAX_RATE_HZ)
@@ -59,6 +60,32 @@ static int64_t s_last_accept_us = 0;
 
 /** Cached RX MAC address (set once at init, read in callback). */
 static uint8_t s_rx_mac[6] = {0};
+
+/* ── Sender filter ────────────────────────────────────────────────── */
+
+/**
+ * The receiver measures only the sender board. It learns the sender's MAC
+ * from the first ESP-NOW frame that starts with TX_FRAME_MAGIC, and drops
+ * CSI from every other frame (the AP's beacons, phones, neighbours). Until
+ * a sender is heard nothing is published.
+ *
+ * Both callbacks run in the WiFi task, so no lock is needed.
+ */
+static uint8_t s_tx_mac[6] = {0};
+static bool s_tx_known = false;
+
+static void espnow_rx_callback(const esp_now_recv_info_t *info,
+                               const uint8_t *data, int len) {
+    if (s_tx_known || len < TX_FRAME_MAGIC_LEN ||
+        memcmp(data, TX_FRAME_MAGIC, TX_FRAME_MAGIC_LEN) != 0) {
+        return;
+    }
+    memcpy(s_tx_mac, info->src_addr, 6);
+    s_tx_known = true;
+    ESP_LOGI(TAG, "Sender found: %02x:%02x:%02x:%02x:%02x:%02x",
+             s_tx_mac[0], s_tx_mac[1], s_tx_mac[2],
+             s_tx_mac[3], s_tx_mac[4], s_tx_mac[5]);
+}
 
 /* ── Ring buffer ──────────────────────────────────────────────────── */
 
@@ -142,6 +169,9 @@ static void serialize_csi_packet(
 static void csi_rx_callback(void *ctx, wifi_csi_info_t *info) {
     if (!info || !info->buf) {
         return;
+    }
+    if (!s_tx_known || memcmp(info->mac, s_tx_mac, 6) != 0) {
+        return;  /* Not the sender board. */
     }
 
     /* ── Rate limiting ── */
@@ -248,6 +278,15 @@ esp_err_t csi_handler_init(void) {
         .manu_scale        = false,  /* No manual scaling */
         .shift             = false,  /* No bit shift */
     };
+
+    /* ESP-NOW only to hear the sender's frames and learn its MAC. */
+    ESP_ERROR_CHECK(esp_now_init());
+    ESP_ERROR_CHECK(esp_now_register_recv_cb(espnow_rx_callback));
+
+    /* Promiscuous mode on the AP's channel, as in Espressif's esp-csi
+     * receiver, so CSI is reported for frames not addressed to this board.
+     * The station stays connected. */
+    ESP_ERROR_CHECK(esp_wifi_set_promiscuous(true));
 
     ESP_ERROR_CHECK(esp_wifi_set_csi_config(&csi_config));
     ESP_ERROR_CHECK(esp_wifi_set_csi_rx_cb(csi_rx_callback, NULL));
