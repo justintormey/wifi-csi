@@ -48,6 +48,16 @@ HISTORY_S = 4.0
 PRESENT_HOLD_S = 2.0  # how long a reading must agree before presence flips
 ABSENT_HOLD_S = 5.0
 BREATHING_MIN_CONFIDENCE = 0.4
+# Movement is judged against each receiver's own quietest recent windows, so it
+# needs no recording and follows the floor as it changes.
+MOTION_HISTORY_S = 1800.0
+MOTION_MIN_WINDOWS = 15  # about 30 s before the tracker says moving or still
+MOVING_RATIO = 1.3
+STILL_RADIUS_M = 1.0  # an estimate that wanders further than this is not "still"
+# Below LOST the readings match no recorded spot (a second person, moved
+# furniture, a drifted link), so there is no position worth drawing.
+MATCH_LOST = 0.15
+MATCH_FOUND = 0.25
 FORMAT_VERSION = 1
 
 
@@ -58,8 +68,9 @@ def receiver_block(amps: np.ndarray) -> Optional[tuple[np.ndarray, float]]:
     """Shape and motion of one receiver's frames, (T, S) amplitudes.
 
     Shape: mean amplitude per subcarrier over the receiver's overall level,
-    minus 1. Motion: how much the amplitudes move over time, relative to the
-    level. A still room gives low motion; someone walking gives high motion.
+    minus 1. Motion: how much that shape moves over time. Each frame is divided
+    by its own level first, because the boards' gain flips between two settings
+    2x apart many times a second, which otherwise swamps any real movement.
     """
     if amps.ndim != 2 or amps.shape[0] < 2:
         return None
@@ -68,7 +79,8 @@ def receiver_block(amps: np.ndarray) -> Optional[tuple[np.ndarray, float]]:
     if not math.isfinite(level) or level <= 0:
         return None
     shape = mean / level - 1.0
-    motion = float((amps.std(axis=0) / level).mean())
+    levels = np.maximum(amps.mean(axis=1, keepdims=True), 1e-9)
+    motion = float((amps / levels).std(axis=0).mean())
     return shape, motion
 
 
@@ -272,11 +284,6 @@ class FingerprintModel:
         nearest = nearest[np.isfinite(nearest)]
         self.scale = max(float(np.median(nearest)) if nearest.size else 1.0, 1e-3)
 
-        empty_motion = np.array(cal.empty_motion or [0.0])
-        still = np.array([m for s in cal.spots for m in s.motion] or [0.0])
-        self.motion_present = max(float(empty_motion.max()) * 1.5, 1e-4)
-        self.motion_still = max(float(np.median(still)) * 2.0, 1e-4)
-
     def empty_distance(self, vec: np.ndarray) -> float:
         return float(np.linalg.norm(vec - self.empty_center))
 
@@ -363,6 +370,10 @@ class FloorTracker:
         self._flip_since: Optional[float] = None
         self._smoothed: Optional[np.ndarray] = None
         self._still_since: Optional[float] = None
+        self._still_at: Optional[np.ndarray] = None
+        self._motion: deque = deque()  # (t, motion per receiver), one per window
+        self._match: Optional[float] = None
+        self._matched = False
         self._rebuild()
 
     # -- calibration edits --------------------------------------------
@@ -519,6 +530,19 @@ class FloorTracker:
             out[mac] = round(len(recent) / WINDOW_S, 1)
         return out
 
+    def _is_moving(self, now: float, frames: dict[str, np.ndarray]) -> Optional[bool]:
+        """Whether anything on the floor is moving; None until it has a baseline."""
+        blocks = [receiver_block(frames[m]) for m in self.cal.rx_macs]
+        current = np.array([b[1] if b else 0.0 for b in blocks])
+        if not self._motion or now - self._motion[-1][0] >= WINDOW_S:
+            self._motion.append((now, current))
+            while self._motion[0][0] < now - MOTION_HISTORY_S:
+                self._motion.popleft()
+        if len(self._motion) < MOTION_MIN_WINDOWS:
+            return None
+        quiet = np.percentile(np.array([m for _, m in self._motion]), 10, axis=0)
+        return bool(np.mean(current / np.maximum(quiet, 1e-6)) > MOVING_RATIO)
+
     # -- the honest answer ---------------------------------------------
 
     def state(self) -> TrackState:
@@ -543,11 +567,12 @@ class FloorTracker:
                 m for m in self.cal.rx_macs if m not in frames or frames[m].shape[0] < MIN_FRAMES
             ]
             return TrackState(status="receiver_missing", missing=missing)
-        vec, motion = out
+        vec, _ = out
+        moving = self._is_moving(now, frames)
         model = self.model
 
         d_empty = model.empty_distance(vec)
-        raw_present = d_empty > model.presence_threshold or motion > model.motion_present
+        raw_present = d_empty > model.presence_threshold or bool(moving)
         if raw_present != self._present:
             self._flip_since = self._flip_since or now
             hold = PRESENT_HOLD_S if raw_present else ABSENT_HOLD_S
@@ -555,6 +580,8 @@ class FloorTracker:
                 self._present = raw_present
                 self._flip_since = None
                 self._smoothed = None
+                self._match = None
+                self._matched = False
         else:
             self._flip_since = None
         margin = d_empty / model.presence_threshold
@@ -562,28 +589,44 @@ class FloorTracker:
         if not model.presence_separable:
             presence_conf *= 0.5
 
-        moving = motion > model.motion_still
-        if moving or not self._present:
-            self._still_since = None
-        elif self._still_since is None:
-            self._still_since = now
-        stationary_s = 0.0 if self._still_since is None else now - self._still_since
-
         st = TrackState(
             status="tracking",
             present=self._present,
             presence_confidence=presence_conf,
-            moving=moving,
-            stationary_s=stationary_s,
+            moving=bool(moving),
         )
         if not self._present:
+            self._still_since = None
             return st
 
         loc = model.locate(vec)
+        self._match = (
+            loc.confidence if self._match is None else 0.95 * self._match + 0.05 * loc.confidence
+        )
+        self._matched = self._match >= (MATCH_LOST if self._matched else MATCH_FOUND)
+        if not self._matched:
+            # The floor differs from empty, but also from every recorded spot,
+            # so drift explains it as well as a person does.
+            st.presence_confidence = min(presence_conf, 0.5)
+            self._smoothed = None
+            self._still_since = None
+            return st
+
         p = np.array([loc.x, loc.y])
         self._smoothed = p if self._smoothed is None else 0.7 * self._smoothed + 0.3 * p
         loc.x, loc.y = float(self._smoothed[0]), float(self._smoothed[1])
         st.location = loc
+
+        if moving is not False:
+            self._still_since = None
+        elif (
+            self._still_since is None
+            or np.linalg.norm(self._smoothed - self._still_at) > STILL_RADIUS_M
+        ):
+            self._still_since = now
+            self._still_at = self._smoothed
+        stationary_s = 0.0 if self._still_since is None else now - self._still_since
+        st.stationary_s = stationary_s
 
         # Breathing only means something when the person is still.
         if stationary_s >= 20.0:

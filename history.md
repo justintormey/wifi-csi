@@ -25,6 +25,8 @@ Real-time people tracking and vital signs monitoring system for a 3500 sq ft, th
 9. **Phase 1 = single floor** — Validate on one floor before expanding to full house.
 
 ## Current Status
+**v0.17.3 (2026-12-22):** fixed a false "stationary" and a wandering dot. Receiver gain flips between two settings 2x apart 20 to 45 times a second, so the old movement measure never fired; it now divides each frame by its own level and compares with each receiver's quiet baseline. The live signal had drifted far from the calibration within about an hour (cause unknown, one receiver changed most), so when readings match no recorded spot the map shows no position. Live data still reports one person at most: counting people is not built or tested.
+
 **v0.17.2 (2026-12-22):** the dashboard footer shows the loaded version and flags an outdated tab; scripts and styles are served from `/v<version>/` so browsers cannot reuse old copies.
 
 **v0.17.0 (2026-12-22): first real calibration checked; walls and confidence circle.** Justin walked floor 1 (25 spots plus the empty floor) and called accuracy "alright, not great". Leave-one-spot-out on that walk: the 0.16.0 matcher had 3.2 m median error and the right room 37% of the time; matching on 8 bands per receiver gives 2.3 m and 51% (settings were chosen on the same walk, so slightly optimistic). Top-third confidence is the right room 70% of the time, bottom third 29%. Next levers: more spots in thinly covered rooms, then a fourth receiver. Decision: the wall rule lives in the dashboard and uses the floor's waypoints as doorways, because the drawings show closed rooms with no door gaps; wrong or missing doorways in the waypoints mean detours on the map.

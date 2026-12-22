@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.17.3] - 2026-12-22
+
+### Fixed
+- "Stationary" showed even while people moved. The boards' gain flips between two settings 2x apart many times a second, and that hid real movement. Movement now ignores gain and is judged against each receiver's own quiet level.
+- "Stationary" also resets when the estimated position wanders more than 1 m.
+- The dot no longer wanders when the readings match no recorded spot. The dashboard says "Position unknown" instead, and confidence that someone is here is capped at 50%.
+
 ## [0.17.2] - 2026-12-22
 
 ### Fixed

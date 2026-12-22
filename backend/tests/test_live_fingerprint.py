@@ -116,6 +116,44 @@ def test_empty_floor_shows_nobody(setup):
     assert st.location is None
 
 
+class FlippingRoom(Room):
+    """Boards whose gain flips between two settings 2x apart, like the real
+    ones, and a person who can walk about."""
+
+    walking = False
+
+    def amplitude(self, mac, person):
+        amp = super().amplitude(mac, person)
+        if self.walking:
+            amp = amp * (1 + 0.15 * self.rng.normal(0, 1, 52))
+        return amp * self.rng.choice([1.0, 2.0])
+
+
+def test_movement_shows_through_gain_flips(tmp_path):
+    clock, room = Clock(), FlippingRoom()
+    tracker = FloorTracker(1, CalibrationStore(tmp_path), clock)
+    calibrate(tracker, clock, room)
+    st = run(tracker, clock, room, 45, (8.0, 7.0))
+    assert not st.moving
+    assert st.stationary_s > 5
+    room.walking = True
+    st = run(tracker, clock, room, 3, (8.0, 7.0))
+    assert st.moving
+    assert st.stationary_s == 0
+
+
+def test_no_position_when_readings_match_no_spot(setup):
+    tracker, clock, room, _ = setup
+    calibrate(tracker, clock, room)
+    assert run(tracker, clock, room, 5, (8.0, 7.0)).location is not None
+    for mac in RX:  # the links change, as when furniture or a board moves
+        room.base[mac] = room.base[mac] * np.linspace(1.6, 0.4, 52)
+    st = run(tracker, clock, room, 12, (8.0, 7.0))
+    assert st.present
+    assert st.location is None
+    assert st.presence_confidence <= 0.5
+
+
 def test_missing_receiver_stops_tracking(setup):
     tracker, clock, room, _ = setup
     calibrate(tracker, clock, room)

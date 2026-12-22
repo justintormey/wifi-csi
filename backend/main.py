@@ -265,7 +265,7 @@ class FloorPipeline:
                     y=round(loc.y, 2),
                     position_confidence=round(loc.confidence, 3),
                     uncertainty_radius_m=round(loc.uncertainty_m, 2),
-                    is_stationary=not st.moving,
+                    is_stationary=st.stationary_s >= 5.0,
                     stationary_duration_s=round(st.stationary_s, 1),
                     breathing=BreathingData(
                         rate_bpm=st.breathing_bpm,

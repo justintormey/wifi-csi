@@ -358,6 +358,10 @@ function renderLive(payload) {
   const people = placePeople(payload);
   updateTrackingDots(people);
   updateVitalsPanel(people);
+  if (payload.presence && !people.length) {
+    dom.vitalsList.innerHTML = '<div class="vitals-empty">Position unknown. The readings match no recorded spot: '
+      + 'more than one person is here, or something has moved since calibration.</div>';
+  }
 }
 
 // ── Tracking Dots ────────────────────────────────────────────

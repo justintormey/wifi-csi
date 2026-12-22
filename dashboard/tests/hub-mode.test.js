@@ -98,6 +98,10 @@ describe('hub mode', () => {
     ws.triggerMessage(makePayload({ source: 'live', status: 'receiver_missing', missing_receivers: ['aa'] }));
     expect(document.querySelector('#vitals-list').textContent).toContain('Not sending: aa');
 
+    ws.triggerMessage(makePayload({ source: 'live', status: 'tracking', presence: true, people: [] }));
+    expect(document.querySelector('#occupancy-count').textContent).toBe('1+');
+    expect(document.querySelector('#vitals-list').textContent).toContain('Position unknown');
+
     ws.triggerMessage(makePayload({ source: 'live', status: 'tracking', presence: false, people: [] }));
     expect(document.querySelector('#occupancy-count').textContent).toBe('0');
     expect(document.querySelector('#occupancy-label').textContent).toBe('nobody here');
