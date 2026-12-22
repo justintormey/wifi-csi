@@ -25,6 +25,9 @@ Real-time people tracking and vital signs monitoring system for a 3500 sq ft, th
 9. **Phase 1 = single floor** — Validate on one floor before expanding to full house.
 
 ## Current Status
+**v0.13.0 (2026-12-21): the hub shows the real house; the repo keeps placeholders.** All three floors were traced from the scale drawings in Justin's Important Documents (Real Estate) folder: hand drawn to scale, scaled by the property survey (about 81 ft long with the garage). The 2014 SketchUp file there is only partial 8 ft room boxes, so the drawings won. All floors share floor 1's frame so the stairs line up (the three traced flights land within about 0.5 m). The tracing script and its output (SVGs, `config.js`, `house.yaml`, `sensors.yaml` with real positions) live in the gitignored `.local/` (`.local/floorplans.py`, `.local/overlay/`); `deploy-mac-hub.sh` copies the overlay onto jmini.
+- **Decision: real plans stay off GitHub.** The repo is public and v0.8.2 scrubbed the plans and address from history; the overlay keeps it that way. An overlay file replaces the repo file wholesale, so a change to `sensors.yaml` (new MACs) or `config.js` must also go into the overlay copy.
+
 **v0.12.0 (2026-12-21): 20 MHz on purpose, boards pinned to the floor's eero.** Receivers send the 52 HT20 data subcarriers (230-byte packets), the backend accepts 52 or 114. Boards pin the floor's eero node by BSSID (`CSI_WIFI_BSSID` in gitignored `.local/flash.env`) and follow it to any channel. Hub runs it; firmware builds for both targets.
 - **Decision: no 40 MHz.** The eeros fix 2.4 GHz at 20 MHz on channels 1, 6 and 11 and offer no setting; the GL.iNet router's own 40 MHz falls back to 20 beside them. 40 MHz would overlap two eero channels for the whole house.
 - **Not yet verified on hardware:** the four boards still run 0.11.0 and need one reflash (`firmware/flash-desk.sh`), then check 230-byte packets, no near-zero subcarriers, all receivers online, `source: live`.

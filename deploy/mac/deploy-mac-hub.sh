@@ -20,6 +20,14 @@ rsync -a --delete --exclude __pycache__ --exclude .DS_Store --exclude node_modul
     --exclude 'dashboard/tests' --exclude 'backend/tests' --exclude '/data' \
     "$REPO/VERSION" "$REPO/backend" "$REPO/dashboard" "$REPO/tools" "$REPO/deploy" \
     "$HUB_SSH:$ROOT/app/"
+# House-specific files that must stay out of this public repo (the real floor
+# plans, room geometry and board positions) live in the gitignored
+# .local/overlay/, mirroring repo paths. Each one replaces the repo's
+# placeholder on the hub.
+if [ -d "$REPO/.local/overlay" ]; then
+    rsync -a --exclude .DS_Store "$REPO/.local/overlay/" "$HUB_SSH:$ROOT/app/"
+    echo "Applied the local overlay: $(cd "$REPO/.local/overlay" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
+fi
 
 ssh "$HUB_SSH" "PYTHON='$PYTHON' ROOT='$ROOT' bash -s" <<'REMOTE'
 set -euo pipefail

@@ -2,6 +2,13 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.13.0] - 2026-12-21
+
+The hub can show the real house while this public repo keeps placeholder plans.
+
+### Added
+- `deploy/mac/deploy-mac-hub.sh` copies a gitignored `.local/overlay/` (same paths as the repo) onto the hub after the code, so house-specific files (real floor plan SVGs, `dashboard/js/config.js` room geometry, `house.yaml`, `sensors.yaml` positions) replace the placeholders there and never reach GitHub. An overlay file replaces the repo file wholesale: after changing a file the overlay also holds, change the overlay copy too.
+
 ## [0.12.0] - 2026-12-21
 
 Runs at 20 MHz on purpose, and each floor's boards share one access point.
