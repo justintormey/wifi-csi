@@ -4,7 +4,7 @@
 
 A passive WiFi-based people tracking and vital signs monitoring system for indoor spaces (3-story house, 3500 sq ft). Uses WiFi Channel State Information (CSI) extracted from ESP32-S3 boards to track room-level occupancy, breathing rate (±1–2 bpm), and heart rate (conditional, ~50–60% reliability). Zero cameras. Zero wearables.
 
-**Status:** Software complete and tested (717 backend tests passing at 0.17.3). Floor 1 runs on real boards and has had its first calibration; accuracy is still rough. The codebase is production-ready; this project needs **QA validation and rough-edge polish.**
+**Status:** Software complete and tested (717 backend tests passing at 0.17.4). Floor 1 runs on real boards and has had its first calibration; accuracy is still rough. The codebase is production-ready; this project needs **QA validation and rough-edge polish.**
 
 ## Tech Stack
 

@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.17.4] - 2026-12-23
+
+### Fixed
+- Boards can follow their access point to another channel. Firmware 0.11.0 limited boards to one channel, ESP-IDF kept that limit in flash, and later firmware never cleared it. Boards now set the allowed channels on every start.
+
 ## [0.17.3] - 2026-12-22
 
 ### Fixed

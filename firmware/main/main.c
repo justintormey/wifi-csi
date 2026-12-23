@@ -110,20 +110,24 @@ static void wifi_init_sta(void) {
     wifi_config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
     wifi_config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
 
+    /* ESP-IDF saves the country setting in flash, and neither an update nor a
+     * USB flash clears it. Set the channels on every boot in both cases, or a
+     * board once limited to one channel can never follow its AP to another. */
+    wifi_country_t country = {
+        .cc     = "US",
+        .schan  = pin_bssid ? 1 : WIFI_CHANNEL,
+        .nchan  = pin_bssid ? 11 : 1,
+        .policy = WIFI_COUNTRY_POLICY_MANUAL,
+    };
+
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_country(&country));
     if (pin_bssid) {
         memcpy(wifi_config.sta.bssid, bssid, 6);
         wifi_config.sta.bssid_set = true;
         wifi_config.sta.channel = 0;  /* any channel */
         ESP_LOGI(TAG, "Joining only AP %s", WIFI_BSSID);
     } else {
-        wifi_country_t country = {
-            .cc     = "US",
-            .schan  = WIFI_CHANNEL,
-            .nchan  = 1,
-            .policy = WIFI_COUNTRY_POLICY_MANUAL,
-        };
-        ESP_ERROR_CHECK(esp_wifi_set_country(&country));
         ESP_LOGI(TAG, "Joining the strongest AP on channel %d", WIFI_CHANNEL);
     }
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
