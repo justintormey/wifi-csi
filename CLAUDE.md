@@ -124,7 +124,7 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 
 ## Current Status
 
-**🚧 Software Complete / Floor 1 Live, Accuracy Still Rough**
+**🏁 Finished as a proof of concept (2026-12-23). Do not start new work unless Justin reopens it.** Results and reasons: README "What We Learned" and the top of `history.md`.
 
 - ✅ All modules built and tested (717 passing backend tests)
 - ✅ Dashboard complete with simulator fallback
@@ -161,8 +161,7 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 
 ### What Needs Doing
 
-1. **QA & Code Review** — Run test suite (`pytest backend/tests/`), verify all 717 tests pass on your machine (3 more are skipped without an MQTT broker and backend on localhost).
-2. **Polish** — Check for TODOs in code, remove dead imports, tidy any rough edges
+Nothing. The project is finished.
 
 ### Where Simulation Happens
 

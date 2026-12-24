@@ -1,18 +1,20 @@
 # WiFi CSI People Tracking & Vital Signs
 
-Real-time indoor people tracking and vital signs monitoring using WiFi Channel State Information (CSI). Track occupants across a three-story house with meter-level accuracy, detect breathing rates, and estimate heart rates — all from passive WiFi signal analysis.
+Real-time indoor people tracking and vital signs monitoring using WiFi Channel State Information (CSI). An experiment in finding people in a house from passive WiFi signal analysis.
+
+> **Finished as a proof of concept (December 2026), no longer in active development.** It ran on one real floor with one sender and three receivers. It could place a person roughly, but not well enough to rely on. See [What we learned](#what-we-learned).
 
 <!-- TODO: Add dashboard screenshot/GIF here -->
 <!-- ![Dashboard](docs/assets/dashboard-screenshot.png) -->
 
 ## What It Does
 
-WiFi signals are distorted by everything in their path — walls, furniture, and human bodies. This system measures those distortions (CSI) across 114 WiFi subcarriers at 100Hz to:
+WiFi signals are distorted by everything in their path — walls, furniture, and human bodies. This system measures those distortions (CSI) at 100Hz. The design goals were to:
 
-- **Track people** room-by-room across three floors (1–2m accuracy)
+- **Track people** room by room (tested on one floor: 2.3 m median error, right room about half the time)
 - **Count occupants** per zone using Non-negative Matrix Factorization
-- **Measure breathing rate** (±1–2 bpm) via 0.1–0.5Hz CSI amplitude oscillations
-- **Estimate heart rate** (±8–10 bpm, ~50–60% reliability) when a person is stationary >30s
+- **Measure breathing rate** (not validated on real hardware) via 0.1–0.5Hz CSI amplitude oscillations
+- **Estimate heart rate** (not validated on real hardware) when a person is stationary >30s
 - **Visualize everything** on a sci-fi HUD dashboard with confidence-driven rendering
 
 No cameras. No wearables. Just WiFi.
@@ -153,26 +155,25 @@ wifi-csi/
 
 **Dashboard** — Edit `dashboard/js/config.js` for floor layout, room zones, and waypoint graph.
 
-## Current Status
+## What We Learned
 
-**~70% complete** — Backend algorithms, dashboard, firmware skeleton, and deployment infrastructure are done. Hardware integration testing and calibration system are next.
+Tested in December 2026 on one floor of a real house: one ESP32-CAM sender, three single-antenna ESP32-S3 receivers, and a calibration walk of 25 spots plus the empty floor.
 
-### What Works
+**What worked**
 
-- Full signal processing pipeline (phase sanitization → bandpass → KNN → particle filter)
-- Multi-person occupancy detection via NMF
-- Breathing rate extraction with SNR gating
-- Heart rate extraction with confidence-gated display
-- Sci-fi HUD dashboard with built-in simulator (works standalone)
-- Hub deployment to an always-on Mac (LaunchDaemons) or a Raspberry Pi (systemd)
-- 440+ passing tests across unit, integration, and E2E suites
+- Real CSI packets from all three receivers, about 91 to 96 a second each, through to a live dashboard
+- Rough position after calibration: 2.3 m median error and the right room 51% of the time (each spot tested against the others from the same walk, so slightly optimistic)
+- Over-the-air firmware updates, calibration from a phone, and map editing in the browser
 
-### Known Limitations
+**What did not**
 
-- Heart rate accuracy is experimental (~50–60% reliability, requires stationary subject)
-- Calibration is not wired to live packets yet, so positions are not real yet
-- Breathing and heart rate are only meaningful with one receiver per floor for now
-- Not yet tested with real ESP32 hardware end-to-end
+- **Calibration went stale fast.** The live signal had moved far from the recorded one within about an hour. The cause was not found.
+- **It never showed more than one person,** even with several in the house.
+- **Receiver gain flips** between two levels many times a second, which looks like movement or hides it. Normalizing each frame helps.
+- **Boards depend on the WiFi channel.** They went offline together, probably because a mesh access point changed channel. 0.17.4 is meant to fix that but was never tested on a board. Use an access point with a fixed channel.
+- Breathing, heart rate and multi-floor tracking were only tested with simulated data.
+
+**Why we stopped:** better accuracy needs more boards in every room and repeated calibration walks, which is not practical in a lived-in home. If you pick this up, showing which area has movement is a more realistic goal than a dot on a map. For true positions, look at mmWave radar sensors.
 
 ## Running Tests
 
@@ -197,7 +198,7 @@ pytest backend/tests/ -v
 
 ## Contributing
 
-Contributions welcome. This project is in active development — check the issues and current status before starting work.
+This project is finished and not actively maintained. Forks are welcome.
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/your-feature`)

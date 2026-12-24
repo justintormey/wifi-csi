@@ -25,6 +25,13 @@ Real-time people tracking and vital signs monitoring system for a 3500 sq ft, th
 9. **Phase 1 = single floor** — Validate on one floor before expanding to full house.
 
 ## Current Status
+**🏁 Finished as a proof of concept (2026-12-23, v0.17.4).** Justin's call: the concept works, but it is not practical, because it needs more hardware around the house and tedious calibration. No new work unless Justin reopens it.
+- **Best result:** 2.3 m median error, right room 51% of the time, one floor, 1 sender and 3 receivers (0.17.0). The live signal drifted far from the calibration within about an hour, cause unknown, and live data never showed more than one person.
+- **Survey of other projects (2026-12-23):** WiFi sensing products report motion per board or area, not positions. Position projects need a manual walk or many more links; one used 10 links for a single space and failed with 7. No source found showed three single-antenna links holding room-level position across a multi-room floor over time.
+- **Automatic calibration:** a camera can label positions while someone walks (LoFi, arXiv 2412.05074: 0.58 to 0.94 m, but in a 1.8 x 4.8 m area). A robot is a poor stand-in for a person (arXiv 2504.09924: error rose from 0.123 to 0.487 m). A model still needs position labels and refreshing.
+- **If reopened:** first put all boards on an access point with a fixed channel; show movement by area, not a dot; send receiver gain with each packet (`esp_csi_gain_ctrl`) and measure drift again; use mmWave radar for true positions.
+- **Left untested:** the 0.17.4 channel fix on a real board, and movement detection from 0.17.3 with someone walking. The boards have been offline since 2026-12-23 03:24. A 4-hour drift log recorded nothing because of that.
+
 **v0.17.4 (2026-12-23):** firmware fix for boards that cannot follow their access point to a new channel. All four boards left WiFi together at 03:24 and stayed off; the likely cause is the one-channel limit 0.11.0 saved in flash (`esp_wifi_set_country` persists), which nothing cleared. Not yet confirmed on a board: offline boards need USB, or their access point back on the old channel, to get this update.
 
 **v0.17.3 (2026-12-22):** fixed a false "stationary" and a wandering dot. Receiver gain flips between two settings 2x apart 20 to 45 times a second, so the old movement measure never fired; it now divides each frame by its own level and compares with each receiver's quiet baseline. The live signal had drifted far from the calibration within about an hour (cause unknown, one receiver changed most), so when readings match no recorded spot the map shows no position. Live data still reports one person at most: counting people is not built or tested.
@@ -200,6 +207,7 @@ These papers are available independently and directly applicable to wifi-csi:
 - Wiring standalone rendering modules into app.js (floor 2/3 config, noise overlay, sparklines)
 
 ## Unfinished Work
+> Closed 2026-12-23 with the project. The lists below are kept as a record, not as a plan.
 
 ### Immediate Next Steps — Hardware Deployment (half-bakery #56)
 > **Deployment runbook:** `docs/deployment-runbook.md` — single-page checklist for the full deployment.
