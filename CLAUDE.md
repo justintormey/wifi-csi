@@ -131,7 +131,7 @@ See `docs/hardware-bom.md` for BOM with links and mounting details.
 - ✅ Tracker (KNN, particle filter, floor detection, NMF occupancy)
 - ✅ Vitals (breathing FFT, heart rate CWT, motion detection)
 - ✅ Backend → FastAPI WebSocket pipeline
-- ✅ **Hub on jmini** (0.9.0): `deploy/mac/deploy-mac-hub.sh`, dashboard on port 8770
+- ⏹️ **Hub on jmini** (0.9.0; stopped and disabled 2026-12-23, restart steps in `history.md`): `deploy/mac/deploy-mac-hub.sh`, dashboard on port 8770
 - ✅ **Floor 1 boards flashed** (0.11.0): ESP32-CAM sender + 3 XIAO ESP32-S3 receivers, live packets at the hub (`firmware/flash-desk.sh`, `docs/deployment-runbook.md`)
 - ✅ **Honest live data + phone calibration** (0.16.0): `/calibrate.html` records spots and the empty floor; `backend/tracker/live_fingerprint.py` tracks from them; uncalibrated floors show no people
 - ✅ **Floor 1 calibrated** (0.17.0): about 2.3 m median error, right room about half the time (leave-one-spot-out); `dashboard/js/walls.js` keeps dots inside rooms, using `waypoints` in `config.js` as doorways
